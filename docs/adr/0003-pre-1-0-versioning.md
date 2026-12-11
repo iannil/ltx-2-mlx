@@ -39,5 +39,5 @@ can break them. `release-please-config.json` sets `bump-minor-pre-major` and
 
 ## Compliance
 
-- `commitlint.config.mjs` and the `commitlint` job in `.github/workflows/ci.yml`.
-- The `CHANGELOG.md` preamble states the policy.
+- `commitlint.config.mjs`, checked locally by the pre-commit `commit-msg` hook. The `commitlint` CI job in `.github/workflows/ci.yml` was removed on 2026-12-11.
+- The `CHANGELOG.md` preamble stated the policy; the file was removed on 2026-12-11.

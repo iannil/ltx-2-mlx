@@ -55,14 +55,14 @@ uv sync --all-extras          # or: uv sync --extra dev (pytest, ruff, ty)
 uv run pytest tests/ -m "not slow"
 ```
 
-CI runs the same suite on macOS (Python 3.11 and 3.12). Tests that need model weights skip silently
+The suite runs on macOS under Python 3.11 and 3.12. Tests that need model weights skip silently
 when no pack is found: the 2.3 q8 pack is read from the HuggingFace cache, and the LTX-2.5 pack is
 looked up in the `LTX25_Q8_DIR` environment variable, then `<repo>/models/ltx-2.5-mlx-q8`, then
 `~/Work/mlx/models/ltx-2.5-mlx-q8` — a directory counts only when it holds `embedded_config.json`.
 
 ### Coverage
 
-CI runs the non-slow suite with coverage and enforces the `fail_under` floor from
+Running the non-slow suite with coverage enforces the `fail_under` floor from
 `[tool.coverage.report]` in `pyproject.toml` (75 % today). The floor is a ratchet: re-measure with
 `uv run pytest tests/ -m "not slow" --cov=packages --cov-report=term` and raise it when the total
 goes up; never lower it to turn a red run green.
@@ -72,7 +72,7 @@ goes up; never lower it to turn a red run green.
 `scripts/mlx_upgrade_report.py` fingerprints this environment's numerics in layers (quantized
 matmul → text embeddings → post-denoise latents → muxed MP4), so an mlx bump can be judged on
 evidence rather than on hashes that are not expected to match. It is an on-demand tool — not part
-of CI or of the test suite — and it needs the q8 weights (it skips with a clear message when they
+of the test suite — and it needs the q8 weights (it skips with a clear message when they
 are absent):
 
 ```bash

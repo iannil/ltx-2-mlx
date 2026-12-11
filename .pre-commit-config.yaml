@@ -1,8 +1,9 @@
 # `commitlint` runs at the commit-msg stage, so `pre-commit install` wires it up
 # without a second --hook-type flag. This is a convenience for people who have
 # the hooks installed, not a gate: git hooks live in .git/hooks, which no clone
-# carries, so nothing can impose them on a contributor. The enforced check is
-# the PR title in CI.
+# carries, so nothing can impose them on a contributor. The CI workflow that
+# enforced the PR title was removed on 2026-12-11, so nothing is enforced
+# server-side any more.
 default_install_hook_types: [pre-commit, commit-msg]
 
 repos:

@@ -414,7 +414,7 @@ graph LR
   - 权重门控：18 个文件，依赖 `tests/conftest.py` 的模块常量 `MODEL_DIR`（HF 缓存里的 2.3 q8）与 `LTX25_Q8_DIR`（硬编码 `~/Work/mlx/models/ltx-2.5-mlx-q8`）——**不是环境变量**（G11）
   - PT parity：`tests/parity_*_reference.py`，需独立 torch 环境，不在默认套件
   - 回归基线：`tests/regression/`（seed 9803402，goldens `g1_two_stage` / `g2_hq` / `g3b_hedgehog`），只有配置在 pytest 内
-- **CI 门禁** **O**: `lint`（ruff check + format --check）、`syntax`（`ast.parse`）、`test`（macos-15，3.11 / 3.12，`uv run ty check` + `pytest -m "not slow"`）、`commitlint`（PR 标题）
+- **CI 门禁** **O**: `lint`（ruff check + format --check）、`syntax`（`ast.parse`）、`test`（macos-15，3.11 / 3.12，`uv run ty check` + `pytest -m "not slow"`）、`commitlint`（PR 标题）；`ci.yml` 已于 2026-12-11 删除，这些门禁仅本地运行
 - **文档同步守护**: `tests/test_docs_flags.py`（7 个子命令的 flag 互见）、`tests/test_cli_help.py`（分级标签与示例）
 - **缺口**: G11 G12 G22 G23 G24 G25
 - **纪律**（CLAUDE.md）: 测试与代码同时提交；无测试不提交
@@ -441,7 +441,7 @@ graph LR
 - **部署平台**: 无服务端、无容器化
 - **系统依赖**: ffmpeg / ffprobe（libx264；`hdr-ic-lora` 需 libx265），`hdr` extra 需 OpenEXR
 - **模型来源**: HuggingFace `snapshot_download` 或本地 pack 目录
-- **CI/CD**: GitHub Actions（见测试策略）；发布由 release-please 驱动
+- **CI/CD**: 无自动 CI（`ci.yml` 已于 2026-12-11 删除；ruff / ty / pytest 本地运行）；发布由 release-please 驱动（其 workflow 仅监听 `main`）
 - **关键环境变量**: 见 §环境变量契约
 
 ## 当前进度

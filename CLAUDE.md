@@ -1979,11 +1979,11 @@ bump `z`**. This applies to every consumer of the package.
 - Python 3.11+
 - Mandatory type hints on all functions
 - Google-style docstrings
-- ruff for formatting/linting (pre-commit + CI lint job)
+- ruff for formatting/linting (pre-commit)
 - Tests in `tests/` using pytest
 - **Conventional commits** (`feat:`, `fix:`, `chore:`, `docs:`,
   `refactor:`, `feat!:` / `fix!:` for breaking) — enforced by
-  `commitlint` in CI.
+  `commitlint` through the pre-commit `commit-msg` hook (local only; no CI).
 - Package imports: `ltx_core_mlx.*` for core, `ltx_pipelines_mlx.*` for pipelines.
 - One PR = one concern + one version bump (see Release Process above).
 

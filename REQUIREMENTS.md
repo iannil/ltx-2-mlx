@@ -26,7 +26,7 @@
 | R4 | 权重供应方（外部） | MLX 格式 pack（本地目录或 HF repo id，自行准备） | O 加载契约（见 CONTEXT.md §权重文件契约） |
 | R5 | 上游参考实现（外部） | Lightricks LTX-2 的 `ltx-core` / `ltx-pipelines`，移植真源 | O `tests/parity_*` |
 | R6 | LoRA 供应方（外部） | Lightricks gated IC-LoRA / detailing / HDR LoRA；社区 LoRA | O `ic_lora.py`、`dfr.py`、`hdr_ic_lora.py` |
-| R7 | 维护者 | 向受保护的 `main` 提 PR，conventional commits | O `.github/workflows/ci.yml`、`commitlint.config.mjs` |
+| R7 | 维护者 | 向受保护的 `main` 提 PR，conventional commits | O `commitlint.config.mjs`（`ci.yml` 已于 2026-12-11 删除） |
 | R8 | 发布机器人 | release-please App + relock workflow | O `.github/workflows/release-please.yml`、`relock-on-release.yml` |
 
 ## 2. 功能清单
@@ -213,7 +213,7 @@
 | C6 | 条件化时用逐 token timestep `sigma * denoise_mask` | O |
 | C7 | 插入 `mx.eval` 护栏避免 macOS GPU watchdog | O（`LTX2_DIT_EVAL_EVERY` 等） |
 | C8 | 可选特性默认关闭，开启前的输出与旧版字节一致 | I（设计意图；CLAUDE.md 多处声明，未复测） |
-| C9 | `main` 受保护；PR 标题用 conventional commits | O `ci.yml`、`commitlint.config.mjs` |
+| C9 | `main` 受保护；PR 标题用 conventional commits | O `commitlint.config.mjs`（`ci.yml` 已于 2026-12-11 删除） |
 
 ## 5. 缺口清单
 
@@ -231,7 +231,7 @@
 | G10 | trainer 配置字段从未被读取：`checkpoints.precision`、`validation.videos_per_prompt`、`data.num_dataloader_workers`、`lora.dropout`；`get_checkpoint_metadata` 从未被调用 | `config.py`、`trainer.py` | 配置写了不生效 | **已修复**（M3 `9438620`，breaking `fix(trainer)!:`：`precision` 实现（默认 `auto` 精确复现旧行为；写入改用 `mx.save_safetensors`，numpy 无法表示 bf16）并接入 `get_checkpoint_metadata`（JSON 编码进 safetensors header）；`videos_per_prompt` 实现（`seed + n` 渲染 N 次）；`lora.dropout` 透传给 `LoRALinear`；`num_dataloader_workers` 删除（MLX 无 worker DataLoader，诚实移除优于假实现）。新增 `tests/test_trainer_config_fields.py`） |
 | G11 | 权重门控测试的 2.5 pack 路径硬编码 `~/Work/mlx/models`，无环境变量覆盖 | `tests/conftest.py` | 本仓库 `models/ltx-2.5-mlx-q8/`（70 GB，完整）不会被发现 | **已修复**（M2 `2e61efb`：`LTX25_Q8_DIR` 环境变量 → `<repo>/models/ltx-2.5-mlx-q8` → `~/Work/mlx/models/…`；启用后 10 个门控文件从"整体静默跳过"变为真实执行，+60 通过） |
 | G12 | 当前 `.venv` 未安装 pytest | `.venv` | 本机此刻跑不了测试套件 | **已解决**（M2 `515f7bc`：`uv sync --all-extras` 即得 dev 工具链，已写入 README "Development"） |
-| G13 | `scripts/validate_versions.py` 无强制点（只有 `tests/test_release_scripts.py` 调用）；`scripts/mlx_upgrade_report.py` 无人调用 | `scripts/`、`.github/workflows/` | 版本一致性无 CI 检查 | **已解决**（M5 `1b7bc38` + `8b2f94b`：ci.yml 新增 `validate-versions` job（tag `v*` 触发 + `workflow_dispatch` 可从既有标签手动触发，跑四 pyproject 一致性校验）；`59c4b04`：`mlx_upgrade_report.py` 非死代码（环境指纹工具，按需运行），README Development 增"Judging an mlx upgrade"小节） |
+| G13 | `scripts/validate_versions.py` 无强制点（只有 `tests/test_release_scripts.py` 调用）；`scripts/mlx_upgrade_report.py` 无人调用 | `scripts/`、`.github/workflows/` | 版本一致性无 CI 检查 | **已解决**（M5 `1b7bc38` + `8b2f94b`：ci.yml 新增 `validate-versions` job（tag `v*` 触发 + `workflow_dispatch` 可从既有标签手动触发，跑四 pyproject 一致性校验）；`59c4b04`：`mlx_upgrade_report.py` 非死代码（环境指纹工具，按需运行），README Development 增"Judging an mlx upgrade"小节）；`ci.yml` 现已删除，该 job 不再运行 |
 | G14 | relock workflow 提交了占位符邮箱 `release@users.noreply.github.com` | `.github/workflows/relock-on-release.yml:57` | 发布 PR 的提交作者邮箱是占位符 | **已修复**（M5 `60ae0c9` + `be1c48f`：作者改用已门控的 Bot PR 事件字段——`user.login` / `user.id` 经 `env:` 路由（与 commitlint 的 `PR_TITLE` 惯例一致），邮箱为 GitHub App 归属格式 `{id}+{login}@users.noreply.github.com`；不再依赖任何新 secret） |
 | G15 | README 未文档化 `train` / `preprocess` / `slice` 及三个 trainer YAML | `README.md` | 训练入口对读者不可见 | **已解决**（M1 `5838f86`：README 补 `train` / `preprocess` / `slice` 三个训练入口与 trainer YAML） |
 | G16 | CLAUDE.md 未提及的 flag：`--sampler`、`--loop-still-references`、`--reference-video`、`--reference-strength`、四个 `--stepwise-*`、全部 `slice` flag；docs/PIPELINES.md 未覆盖 `slice` / `preprocess` / `train` / `enhance` / `info` | `cli.py` vs 文档 | 文档与 CLI 契约有差（`test_docs_flags.py` 只覆盖 7 个子命令） | **已解决**（M1 `5838f86` + `0408f03`：CLAUDE.md 补 `--sampler` / `--loop-still-references` / `--reference-video` / `--reference-strength` / 四个 `--stepwise-*` / 全部 `slice` flag；docs/PIPELINES.md 覆盖 `slice` / `preprocess` / `train` / `enhance` / `info`） |
@@ -241,7 +241,7 @@
 | G20 | 陈旧注释 / 文档字符串：`stage1_steps` 文档写"default: 20"实际 30；`BasePipeline` 文档说没有生成方法但有 `load()`；core 的 `diffusion_steps.py` 引用不存在的 `utils/samplers.py`；`video_vae.py:22` 指向不存在的模块；`gemma/__init__` 文档只说 Gemma 3；根 `pyproject.toml` 注释说 trainer 依赖 HF/transformers/datasets（实际没有） | 多处 | 误导读者 | **已解决**（M1 `0408f03`：`stage1_steps` 文档默认值、`BasePipeline` 文档、core `diffusion_steps.py` 与 `video_vae.py` 的模块引用、`gemma/__init__` 的 Gemma 3/4 说明、根 `pyproject.toml` 的 trainer 依赖注释，逐条核实并改正） |
 | G21 | `block_streaming.py` 导入 `lora_adapters` 的私有函数 `_in_out_features` / `_resolve` | `loader/block_streaming.py:375,518` | 跨模块依赖内部 API | **已修复**（M4 `7984d8a`：提升为公共 `linear_in_out_features` / `resolve_module_path`（带 docstring），`block_streaming.py` 两处导入、4 个调用点与 `tests/test_unfused_lora_streaming.py` 同步更新，无私有名残留） |
 | G22 | core 中无测试导入的模块：`utils/diffusion.py`、`model/audio_vae/processor.py` | `ltx_core_mlx` | 无直接测试覆盖 | **已修复**（M2 `bd1c0b3`：两个模块各一组无权重单测，mel 链路对独立 NumPy 参考实现比对） |
-| G23 | 覆盖率配置无 `fail_under`，CI 不传 `--cov` | `pyproject.toml`、`.github/workflows/ci.yml` | 覆盖率不设门槛 | **已修复**（M2 `7cd136a`：`fail_under = 75`，CI 的 test job 单次 pytest 调用带 `--cov`（3.11/3.12 双版本同时生效）；实测无 pack 形态 79.42 %，留 4.4 点余量作棘轮） |
+| G23 | 覆盖率配置无 `fail_under`，CI 不传 `--cov` | `pyproject.toml`、`.github/workflows/ci.yml` | 覆盖率不设门槛 | **已修复**（M2 `7cd136a`：`fail_under = 75`，CI 的 test job 单次 pytest 调用带 `--cov`（3.11/3.12 双版本同时生效）；实测无 pack 形态 79.42 %，留 4.4 点余量作棘轮）；`ci.yml` 现已删除，覆盖率门槛仅在本地带 `--cov` 运行时生效 |
 | G24 | CLI 的默认值、必填项、拒绝矩阵无测试；`test_cli_help.py` 只检查分级标签与示例，`test_docs_flags.py` 只检查 7 个子命令的 flag 是否互见于文档 | `tests/` | CLI 契约的回归靠人工 | **已修复**（M1 `5c920fa`：新增 `tests/test_cli_contract.py`（70 条 parser 级断言）钉住默认值、必填项与拒绝矩阵） |
 | G25 | 关键帧路径的 PT 对照：VAE decoder 前向与上游**不一致**（max 0.97，57% rel），2026-05-06 调查记录；默认测试套件不跟踪它，当前状态未知 | （parity_keyframe 已于 2026-12-11 移除） | 可能是已知未修的数值偏差 | **已解决**（M6 `3d5432c` + `ddbd172`：当前 HEAD 重跑 T5 **不复现**——fp32/CPU max_abs 1.72e-5（rel 0.001%），逐帧平坦；根因 `6c38f1e`（2026-05-06，`spatial_padding_mode` reflect→zeros）当日已修，只是判决表从未更新；README 记带日期的 resolved 段（环境、四行 dtype/设备对照表、上游 drift 说明）；T5 脚本同步改为双侧 fp32 + 默认 CPU（`LTX_T5_DEVICE=gpu` 可注释 GPU 行），实测 CPU OK / GPU 6.0e-3 = G28 内核噪声） |
 | G26 | `_simple_dataloader` 丢弃最后不满批 | `trainer.py:1120-1121` | `batch_size > 1` 且数据集大小为奇数时静默丢样本 | **已修复**（M3 `96032da`：`drop_last: bool = False`，余量批默认保留） |
