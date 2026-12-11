@@ -22,12 +22,28 @@ os.environ.setdefault("MLX_ENABLE_TF32", "0")
 _HUB_DIR = Path.home() / ".cache/huggingface/hub"
 
 #: HuggingFace repo id hosting a converted LTX-2.3 q8 pack (``<account>/ltx-2.3-mlx-q8``).
-#: The repo's cache directory under ``~/.cache/huggingface/hub`` is probed for a complete
-#: snapshot. No default: without this variable (or a usable snapshot) the 2.3
-#: weight-gated tests skip.
 _Q8_HUB_REPO_ENV = "LTX23_Q8_HUB_REPO"
-_q8_repo = os.environ.get(_Q8_HUB_REPO_ENV, "")
-_Q8_CANDIDATES = [_HUB_DIR / f"models--{_q8_repo.replace('/', '--')}" / "snapshots"] if _q8_repo else []
+
+
+def q8_snapshot_dirs(hub_dir: Path, env: Mapping[str, str]) -> list[Path]:
+    """Snapshot directories to probe for a converted LTX-2.3 q8 pack.
+
+    ``LTX23_Q8_HUB_REPO`` names one repo and is probed first; every cached
+    ``models--*--ltx-2.3-mlx-q8`` under ``hub_dir`` follows in name order, so a
+    pack fetched from any account is found without configuration. The env and
+    the hub directory are injected so the lookup is unit-testable. With neither
+    a usable candidate nor a cached repo the 2.3 weight-gated tests skip.
+    """
+    dirs: list[Path] = []
+    repo = env.get(_Q8_HUB_REPO_ENV, "")
+    if repo:
+        dirs.append(hub_dir / f"models--{repo.replace('/', '--')}" / "snapshots")
+    if hub_dir.is_dir():
+        dirs += sorted(hub_dir.glob("models--*--ltx-2.3-mlx-q8/snapshots"))
+    return dirs
+
+
+_Q8_CANDIDATES = q8_snapshot_dirs(_HUB_DIR, os.environ)
 
 # A snapshot without this file cannot serve the weight-gated tests.
 _REQUIRED_WEIGHT = "transformer-distilled.safetensors"

@@ -68,7 +68,7 @@ class _StreamingCalibrator:
 
 def _parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--model-dir", required=True, help="HF repo or local dir, a local pack directory")
+    p.add_argument("--model-dir", required=True, help="HF repo id or local pack directory")
     p.add_argument("--prompts", required=True, type=Path, help="Path to a text file, one prompt per line")
     p.add_argument("--num-steps", type=int, default=30, help="Stage 1 denoising steps (default 30)")
     p.add_argument("--height", type=int, default=480)

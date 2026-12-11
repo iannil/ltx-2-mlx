@@ -6,6 +6,10 @@ in CI -- every 2.5 test silently skipped while the suite still exited 0. The
 lookup now takes an environment override first and the repository-local
 ``models/`` directory second; these tests pin the precedence and the
 "is this really a pack?" check without needing a pack on disk.
+
+The 2.3 q8 snapshot lookup is pinned the same way: ``LTX23_Q8_HUB_REPO``
+first, then every cached ``models--*--ltx-2.3-mlx-q8`` in the HuggingFace hub
+directory, so a pack fetched from any account is found without configuration.
 """
 
 from __future__ import annotations
@@ -14,8 +18,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 from tests.conftest import (
+    _Q8_HUB_REPO_ENV,
     LTX25_Q8_ENV,
     _has_embedded_config,
+    q8_snapshot_dirs,
     resolve_ltx25_pack_dir,
 )
 
@@ -92,3 +98,38 @@ def test_the_default_predicate_requires_embedded_config(tmp_path):
     assert _has_embedded_config(pack) is False
     (pack / "embedded_config.json").write_text("{}")
     assert _has_embedded_config(pack) is True
+
+
+# --- LTX-2.3 q8 snapshot lookup ---------------------------------------------------------------
+
+
+def test_q8_env_repo_is_probed_before_the_cached_repos(tmp_path):
+    hub = tmp_path / "hub"
+    named = hub / "models--acme--ltx-2.3-mlx-q8" / "snapshots"
+    other = hub / "models--someone--ltx-2.3-mlx-q8" / "snapshots"
+    named.mkdir(parents=True)
+    other.mkdir(parents=True)
+    dirs = q8_snapshot_dirs(hub, {_Q8_HUB_REPO_ENV: "acme/ltx-2.3-mlx-q8"})
+    assert dirs[0] == named
+    assert other in dirs
+
+
+def test_q8_cached_repo_of_any_account_is_found_without_the_env(tmp_path):
+    hub = tmp_path / "hub"
+    cached = hub / "models--someone--ltx-2.3-mlx-q8" / "snapshots"
+    cached.mkdir(parents=True)
+    (hub / "models--someone--ltx-2.5-mlx-q8" / "snapshots").mkdir(parents=True)
+    (hub / "models--someone--ltx-2.3-mlx" / "snapshots").mkdir(parents=True)
+    assert q8_snapshot_dirs(hub, {}) == [cached]
+
+
+def test_q8_env_repo_is_a_candidate_even_when_not_cached(tmp_path):
+    hub = tmp_path / "hub"
+    hub.mkdir()
+    assert q8_snapshot_dirs(hub, {_Q8_HUB_REPO_ENV: "acme/ltx-2.3-mlx-q8"}) == [
+        hub / "models--acme--ltx-2.3-mlx-q8" / "snapshots"
+    ]
+
+
+def test_q8_no_candidates_without_a_hub_directory(tmp_path):
+    assert q8_snapshot_dirs(tmp_path / "missing", {}) == []

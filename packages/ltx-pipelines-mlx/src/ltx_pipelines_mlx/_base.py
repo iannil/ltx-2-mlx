@@ -591,13 +591,15 @@ class BasePipeline:
 
         if not weights_path.exists():
             expected = "spatial_upscaler_x2_v1_0.safetensors" if self._is_25 else "spatial_upscaler_x2_v1_1.safetensors"
+            repo = "ltx-2.5-mlx-q8" if self._is_25 else "ltx-2.3-mlx-q8"
             raise FileNotFoundError(
                 f"Spatial upsampler weights not found in {self.model_dir} "
                 f"(looked for {', '.join(f'{s}*.safetensors' for s in stems)}). "
                 "Stage-2 upscaling requires it; without "
                 "it the latent is upscaled by an untrained module and the "
                 "output degrades into a periodic 'mosaic' grid. Put the pack's "
-                f"{expected} into the pack directory (or point --model at a pack that has it)."
+                f"{expected} into the pack directory (or point --model at a pack that has it), "
+                f"e.g.: hf download <account>/{repo} {expected} --local-dir {self.model_dir}"
             )
         return weights_path
 
