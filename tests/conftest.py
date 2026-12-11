@@ -20,9 +20,14 @@ from pathlib import Path
 os.environ.setdefault("MLX_ENABLE_TF32", "0")
 
 _HUB_DIR = Path.home() / ".cache/huggingface/hub"
-_Q8_CANDIDATES = [
-    _HUB_DIR / "models--dgrauet--ltx-2.3-mlx-q8" / "snapshots",
-]
+
+#: HuggingFace repo id hosting a converted LTX-2.3 q8 pack (``<account>/ltx-2.3-mlx-q8``).
+#: The repo's cache directory under ``~/.cache/huggingface/hub`` is probed for a complete
+#: snapshot. No default: without this variable (or a usable snapshot) the 2.3
+#: weight-gated tests skip.
+_Q8_HUB_REPO_ENV = "LTX23_Q8_HUB_REPO"
+_q8_repo = os.environ.get(_Q8_HUB_REPO_ENV, "")
+_Q8_CANDIDATES = [_HUB_DIR / f"models--{_q8_repo.replace('/', '--')}" / "snapshots"] if _q8_repo else []
 
 # A snapshot without this file cannot serve the weight-gated tests.
 _REQUIRED_WEIGHT = "transformer-distilled.safetensors"

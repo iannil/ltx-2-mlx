@@ -144,19 +144,19 @@ def test_load_leaves_the_upsampler_out(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("is_25", "repo", "name"),
+    ("is_25", "name"),
     [
-        (True, "dgrauet/ltx-2.5-mlx-q8", "spatial_upscaler_x2_v1_0.safetensors"),
-        (False, "dgrauet/ltx-2.3-mlx-q8", "spatial_upscaler_x2_v1_1.safetensors"),
+        (True, "spatial_upscaler_x2_v1_0.safetensors"),
+        (False, "spatial_upscaler_x2_v1_1.safetensors"),
     ],
 )
-def test_missing_upscaler_message_names_the_pack_repo(tmp_path, is_25, repo, name):
-    """The download hint must point at the repo that has the expected file."""
+def test_missing_upscaler_message_names_the_file(tmp_path, is_25, name):
+    """The error names the missing pack file, not any particular repository."""
     config = {"transformer": {"num_layers": 48, "ff_bias": False}} if is_25 else {}
     (tmp_path / "embedded_config.json").write_text(json.dumps(config))
     pipe = ic_mod.ICLoraPipeline(model_dir=str(tmp_path), low_memory=False)
     assert pipe._is_25 is is_25
-    with pytest.raises(FileNotFoundError, match=f"hf download {repo} {name}"):
+    with pytest.raises(FileNotFoundError, match=name):
         pipe._resolve_upsampler_path()
 
 

@@ -8,8 +8,7 @@
 LTX-2 upstream weights are PyTorch tensors. MLX expects different layouts for
 convolution weights (Conv1d `(O, I, K)` → `(O, K, I)`, Conv2d / Conv3d likewise)
 and its own quantization format. Converted packs are produced by
-[mlx-forge](https://github.com/dgrauet/mlx-forge) and published on HuggingFace
-(`dgrauet/ltx-2.3-mlx*`, `dgrauet/ltx-2.5-mlx*`).
+mlx-forge and published as MLX-layout packs on HuggingFace.
 
 ## Options
 

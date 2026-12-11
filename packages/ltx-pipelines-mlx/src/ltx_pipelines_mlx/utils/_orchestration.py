@@ -169,7 +169,7 @@ def load_dev_transformer(
         raise FileNotFoundError(
             f"Dev transformer not found: {dev_path}\n"
             "This pipeline requires the dev model for CFG guidance.\n"
-            "Use: --model dgrauet/ltx-2.3-mlx-q8"
+            "Pass --model pointing at a converted pack directory"
         )
     return load_transformer(dev_path, low_ram_streaming=low_ram_streaming)
 

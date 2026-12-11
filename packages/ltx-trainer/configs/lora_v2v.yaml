@@ -15,7 +15,7 @@
 #      ltx-2-mlx train --config packages/ltx-trainer/configs/lora_v2v.yaml --low-ram
 
 model:
-  model_path: ~/.cache/huggingface/hub/models--dgrauet--ltx-2.3-mlx-q8/snapshots/latest
+  model_path: ~/.cache/huggingface/hub/models--<account>--ltx-2.3-mlx-q8/snapshots/latest
   text_encoder_path: mlx-community/gemma-3-12b-it-4bit
   training_mode: lora  # Required for video-to-video
 

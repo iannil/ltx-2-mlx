@@ -11,9 +11,9 @@ Usage:
     ltx-2-mlx ic-lora --prompt "scene" --lora lora.safetensors 1.0 --video-conditioning depth.mp4 1.0 \\
         --frame-rate 24 -o out.mp4
     ltx-2-mlx enhance --prompt "a cat walking" --mode t2v
-    ltx-2-mlx info --model dgrauet/ltx-2.3-mlx-q8
+    ltx-2-mlx info --model <model-pack>
     ltx-2-mlx train --config training_config.yaml
-    ltx-2-mlx preprocess --videos ./my_videos --model dgrauet/ltx-2.3-mlx-q8 -o ./preprocessed
+    ltx-2-mlx preprocess --videos ./my_videos --model <model-pack> -o ./preprocessed
 """
 
 from __future__ import annotations
@@ -33,8 +33,19 @@ from ltx_pipelines_mlx.utils.stepwise import DEFAULT_PREVIEW_FRAMES
 if TYPE_CHECKING:
     from ltx_pipelines_mlx.utils.types import AutoDuration
 
-DEFAULT_MODEL = "dgrauet/ltx-2.3-mlx-q8"
-DEFAULT_MODEL_25 = "dgrauet/ltx-2.5-mlx-q8"
+#: Subcommands that consume a model pack; ``main()`` refuses to run them without ``--model``.
+_REQUIRES_MODEL = {
+    "generate",
+    "a2v",
+    "ic-lora",
+    "retake",
+    "extend",
+    "lipdub",
+    "hdr-ic-lora",
+    "info",
+    "preprocess",
+    "demosaic",
+}
 
 
 class HDRInputColorSpace(enum.StrEnum):
@@ -62,9 +73,7 @@ def _add_base_args(parser: argparse.ArgumentParser) -> None:
     """Add base arguments shared by all subcommands (prompt, output, model, seed)."""
     parser.add_argument("--prompt", "-p", required=True, help="Text prompt")
     parser.add_argument("--output", "-o", required=True, help="Output video path (.mp4)")
-    parser.add_argument(
-        "--model", "-m", default=DEFAULT_MODEL, help=f"Model weights (HF repo or path, default: {DEFAULT_MODEL})"
-    )
+    parser.add_argument("--model", "-m", default=None, help="Model weights (HF repo or local pack directory)")
     parser.add_argument(
         "--gemma", default=DEFAULT_GEMMA, help=f"Gemma model for text encoding (default: {DEFAULT_GEMMA})"
     )
@@ -539,7 +548,7 @@ examples:
   ltx-2-mlx extend --prompt "continue" --video source.mp4 --extend-frames 2 -o out.mp4
   ltx-2-mlx ic-lora --prompt "scene" --lora lora.safetensors 1.0 --video-conditioning depth.mp4 1.0 --frame-rate 24 -o out.mp4
   ltx-2-mlx enhance --prompt "a cat walking" --mode t2v
-  ltx-2-mlx info --model dgrauet/ltx-2.3-mlx-q4
+  ltx-2-mlx info --model <model-pack>
 """,
     )
     sub = parser.add_subparsers(dest="command")
@@ -1153,9 +1162,7 @@ examples:
         required=True,
         help="Path to the HLG master MP4 (EXR frames go beside it as <stem>_<exr-colorspace>_exr/).",
     )
-    hdr.add_argument(
-        "--model", "-m", default=DEFAULT_MODEL_25, help=f"LTX-2.5 pack (HF repo or path, default: {DEFAULT_MODEL_25})"
-    )
+    hdr.add_argument("--model", "-m", default=None, help="LTX-2.5 pack (HF repo or local pack directory)")
     hdr.add_argument(
         "--hdr-lora",
         required=True,
@@ -1235,7 +1242,7 @@ examples:
 
     # --- info ---
     info = sub.add_parser("info", help="Show model info and memory estimate")
-    info.add_argument("--model", "-m", default=DEFAULT_MODEL, help="Model weights (HF repo or path)")
+    info.add_argument("--model", "-m", default=None, help="Model weights (HF repo or local pack directory)")
 
     # --- train ---
     trn = sub.add_parser("train", help="Train a LoRA or full model (requires ltx-trainer-mlx)")
@@ -1251,7 +1258,7 @@ examples:
     pre.add_argument("--videos", "-v", required=True, help="Directory containing video files (mp4/mov/avi)")
     pre.add_argument("--output", "-o", required=True, help="Output directory for preprocessed data")
     pre.add_argument(
-        "--model", "-m", default=DEFAULT_MODEL, help=f"Model weights for VAE encoding (default: {DEFAULT_MODEL})"
+        "--model", "-m", default=None, help="Model weights for VAE encoding (HF repo or local pack directory)"
     )
     pre.add_argument("--gemma", default=DEFAULT_GEMMA, help=f"Gemma model for text encoding (default: {DEFAULT_GEMMA})")
     pre.add_argument("--height", "-H", type=int, default=None, help="Resize height (default: keep original)")
@@ -1305,7 +1312,7 @@ examples:
         default=[],
         help="Demosaic IC-LoRA weights (local .safetensors or HF repo ID) and strength, repeatable",
     )
-    dm.add_argument("--model", "-m", default=DEFAULT_MODEL, help=f"LTX model pack (default: {DEFAULT_MODEL})")
+    dm.add_argument("--model", "-m", default=None, help="LTX model pack (HF repo or local pack directory)")
     dm.add_argument("--gemma", default=DEFAULT_GEMMA, help=f"Gemma text encoder (2.3 packs; default: {DEFAULT_GEMMA})")
     dm.add_argument("--mask", default=None, help="Optional external mask image or video (white = mosaic region)")
     dm.add_argument(
@@ -1469,6 +1476,13 @@ def main() -> None:
     if args.command is None:
         parser.print_help()
         sys.exit(1)
+
+    # No default pack is configured: every model-consuming command needs an explicit --model.
+    if args.command in _REQUIRES_MODEL and not getattr(args, "model", None):
+        raise SystemExit(
+            "--model is required (no default pack is configured). "
+            "Pass a local pack directory or a HuggingFace repo id, e.g. --model <account>/ltx-2.3-mlx-q8."
+        )
 
     # Resolve seed=-1 to a random value
     if hasattr(args, "seed") and args.seed < 0:

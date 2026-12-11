@@ -43,6 +43,7 @@ import argparse
 import hashlib
 import importlib.metadata as md
 import json
+import os
 import platform
 import subprocess
 import sys
@@ -90,11 +91,19 @@ def layer1_quantized_matmul() -> dict:
     return rows
 
 
+def _model_pack() -> str:
+    """The pack to fingerprint, from ``LTX2_MODEL_PACK`` (no default)."""
+    pack = os.environ.get("LTX2_MODEL_PACK", "")
+    if not pack:
+        sys.exit("set LTX2_MODEL_PACK=<pack dir or HF repo> to run this report")
+    return pack
+
+
 def layer2_text_embeddings() -> dict:
     """Gemma plus connector: everything downstream inherits any change here."""
     from ltx_pipelines_mlx.distilled import DistilledPipeline
 
-    pipe = DistilledPipeline(model_dir="dgrauet/ltx-2.3-mlx-q8")
+    pipe = DistilledPipeline(model_dir=_model_pack())
     video, audio, neg_video, neg_audio = pipe._encode_text_with_negative(PROMPT)
     return {
         "video": _digest(video),
@@ -109,7 +118,7 @@ def layer3_latents() -> dict:
     from ltx_pipelines_mlx.distilled import DistilledPipeline
 
     mx.reset_peak_memory()
-    pipe = DistilledPipeline(model_dir="dgrauet/ltx-2.3-mlx-q8", low_ram_streaming=True)
+    pipe = DistilledPipeline(model_dir=_model_pack(), low_ram_streaming=True)
     video_latent, audio_latent = pipe.generate_two_stage(
         PROMPT, height=HEIGHT, width=WIDTH, num_frames=FRAMES, frame_rate=24.0, seed=SEED
     )
@@ -127,7 +136,7 @@ def layer4_render(tmp: Path, *, low_ram: bool) -> dict:
         str(Path(sys.executable).parent / "ltx-2-mlx"),
         "generate",
         "--model",
-        "dgrauet/ltx-2.3-mlx-q8",
+        _model_pack(),
         "--distilled",
         "--seed",
         str(SEED),

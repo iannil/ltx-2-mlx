@@ -18,7 +18,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from tests.regression.config import GOLDENS
+from tests.regression.config import GOLDENS, MODEL
 from tests.regression.metrics import (
     audio_stats,
     decode_audio,
@@ -82,6 +82,8 @@ def main() -> None:
     ap.add_argument("--only", choices=list(GOLDENS), help="Capture only one golden")
     args = ap.parse_args()
 
+    if not MODEL:
+        raise SystemExit("set LTX2_REGRESSION_MODEL=<pack dir or HF repo> before capturing")
     GOLDENS_DIR.mkdir(parents=True, exist_ok=True)
     manifest: dict = json.loads(MANIFEST.read_text()) if MANIFEST.exists() else {}
     section = manifest.setdefault(args.tag, {})

@@ -6,7 +6,7 @@
 
 ## Contexte
 
-Ce repo adopte [intendant](https://github.com/dgrauet/intendant) comme framework
+Ce repo adopte l'outil `intendant` comme framework
 de gouvernance — handbook, audit (palier 2), scaffolder (palier 3). Le fichier
 `.intendant.toml` à la racine du repo déclare la stack, le mode de conformité
 appliqué, et les exemptions justifiées.

@@ -120,7 +120,7 @@ On 2.5 packs, `generate --distilled --image start.png 0 1.0 --image end.png last
 - **Own flags:** `--input-colorspace {srgb_gamma,srgb,acescg,acescct}` (default `srgb_gamma`), `--exr-colorspace {srgb_linear,acescg,acescct}` (default `acescg`), `--frame-rate` (EXR folders only, forbidden for MP4/MOV), `--high-quality` (2x frames internally, ~2x slower), `--no-keyframes`, `--keyframe-strength` (0.95). There is no prompt, size, frame-count or stage flag: the output follows the source (frame count must be 8k+1).
 - **Example:**
   ```
-  ltx-2-mlx hdr-ic-lora --model dgrauet/ltx-2.5-mlx-q8 --input source_sdr.mp4 \
+  ltx-2-mlx hdr-ic-lora --model <ltx-2.5-pack> --input source_sdr.mp4 \
     --hdr-lora ltx-2.5-22b-ic-lora-sdr-to-hdr-1.0.safetensors \
     --text-embeddings ltx-2.5-22b-ic-lora-sdr-to-hdr-scene-emb.safetensors \
     --low-ram -o out.mp4
@@ -229,7 +229,7 @@ Run `ltx-2-mlx <subcommand> --help` for the exact spelling of these options.
 |---|---|---|---|
 | `--prompt`, `-p` | required | Text prompt. | all except `hdr-ic-lora` |
 | `--output`, `-o` | required | Output video path (`.mp4`). | all (on `hdr-ic-lora` both are aliases of `--output-path`) |
-| `--model`, `-m` | `dgrauet/ltx-2.3-mlx-q8` (`hdr-ic-lora`: `dgrauet/ltx-2.5-mlx-q8`) | Weights, as a HuggingFace repo id or a local pack directory. 2.5 support is auto-detected from the pack. | all |
+| `--model`, `-m` | required, no default | Weights, as a HuggingFace repo id or a local pack directory. 2.5 support is auto-detected from the pack. | all |
 | `--gemma` | `mlx-community/gemma-3-12b-it-4bit` | Text encoder for 2.3 packs. 2.5 packs carry their own Gemma 4 tower and ignore it. | all except `hdr-ic-lora` |
 | `--seed`, `-s` | -1 (random) | Random seed. Pass a fixed value for reproducible runs. | all |
 | `--quiet`, `-q` | off | Suppress the progress output described below. | all |

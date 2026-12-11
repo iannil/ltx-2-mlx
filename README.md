@@ -41,7 +41,7 @@ Pure MLX port of [LTX-2](https://github.com/Lightricks/LTX-2) for Apple Silicon.
 ## Installation
 
 ```bash
-git clone https://github.com/dgrauet/ltx-2-mlx.git
+git clone https://github.com/iannil/ltx-2-mlx.git
 cd ltx-2-mlx
 uv sync --all-extras
 ```
@@ -128,13 +128,13 @@ ltx-2-mlx generate --two-stage --prompt "Smooth transition" --image frame1.png 0
 ltx-2-mlx enhance --prompt "a cat" --mode t2v
 
 # Use int4 model (fits 16GB)
-ltx-2-mlx generate -p "A cat" --distilled -f 97 --frame-rate 24 -o cat.mp4 --model dgrauet/ltx-2.3-mlx-q4
+ltx-2-mlx generate -p "A cat" --distilled -f 97 --frame-rate 24 -o cat.mp4 --model <q4-pack>
 
 # Block streaming: bf16 model on 32 GB Mac
-ltx-2-mlx generate -p "A cat" --two-stage -f 97 --frame-rate 24 -o cat.mp4 --model dgrauet/ltx-2.3-mlx --low-ram
+ltx-2-mlx generate -p "A cat" --two-stage -f 97 --frame-rate 24 -o cat.mp4 --model <bf16-pack> --low-ram
 
 # Block streaming: q8 model on 16 GB Mac
-ltx-2-mlx generate -p "A cat" --distilled -f 97 --frame-rate 24 -o cat.mp4 --model dgrauet/ltx-2.3-mlx-q8 --low-ram
+ltx-2-mlx generate -p "A cat" --distilled -f 97 --frame-rate 24 -o cat.mp4 --model <q8-pack> --low-ram
 
 # Block streaming works on every generate mode + a2v / ic-lora / hdr-ic-lora / retake / extend
 ltx-2-mlx generate -p "A cat" -f 97 --frame-rate 24 -o cat.mp4 --two-stage --low-ram
@@ -143,7 +143,7 @@ ltx-2-mlx a2v -p "music video" --audio music.wav --frame-rate 24 -o a2v.mp4 --lo
 ltx-2-mlx ic-lora -p "scene" --lora lora.safetensors 1.0 --video-conditioning depth.mp4 1.0 --frame-rate 24 --low-ram -o out.mp4
 
 # HDR IC-LoRA — SDR mp4 -> HLG master + ACEScg EXR frames (LTX-2.5 pack; gated LoRA repo)
-ltx-2-mlx hdr-ic-lora --model dgrauet/ltx-2.5-mlx-q8 --input source_sdr.mp4 \
+ltx-2-mlx hdr-ic-lora --model <ltx-2.5-pack> --input source_sdr.mp4 \
     --hdr-lora ltx-2.5-22b-ic-lora-sdr-to-hdr-1.0.safetensors \
     --text-embeddings ltx-2.5-22b-ic-lora-sdr-to-hdr-scene-emb.safetensors --low-ram -o out.mp4
 
@@ -155,7 +155,7 @@ ltx-2-mlx generate -p "1080p scene" --two-stages-hq --low-ram -f 97 --frame-rate
     --tile-spatial 2 --tile-overlap 4 -H 1024 -W 1920 -o hd.mp4
 
 # Model info
-ltx-2-mlx info --model dgrauet/ltx-2.3-mlx-q8
+ltx-2-mlx info --model <model-pack>
 ```
 
 ## LTX-2.5
@@ -170,7 +170,7 @@ ltx-2-mlx generate --distilled --model /path/to/ltx-2.5-mlx-q8 \
 ```
 
 The 2.5 generation is **auto-detected from the model pack** (no new CLI
-flag). A HuggingFace repo id (`dgrauet/ltx-2.5-mlx-q8`) or a local pack
+flag). A HuggingFace repo id or a local pack
 directory both work. The pack bundles its own Gemma-4 text encoder
 (`text_encoder.safetensors`), so no `mlx-community` Gemma download happens
 on this path. `--image` (I2V) works the same as on
@@ -232,7 +232,7 @@ Two-stage (recommended for most use cases — dev model + CFG + upscale):
 ```python
 from ltx_pipelines_mlx import TI2VidTwoStagesPipeline
 
-pipe = TI2VidTwoStagesPipeline(model_dir="dgrauet/ltx-2.3-mlx-q8")
+pipe = TI2VidTwoStagesPipeline(model_dir="<model-pack>")
 pipe.generate_and_save(
     prompt="A sunset over the ocean with waves crashing",
     output_path="sunset.mp4",
@@ -256,7 +256,7 @@ Audio-to-Video:
 ```python
 from ltx_pipelines_mlx import A2VidPipelineTwoStage
 
-pipe = A2VidPipelineTwoStage(model_dir="dgrauet/ltx-2.3-mlx-q8")
+pipe = A2VidPipelineTwoStage(model_dir="<model-pack>")
 pipe.generate_and_save(
     prompt="A musician performing",
     output_path="a2v.mp4",
@@ -270,7 +270,7 @@ Retake / Extend (single class — extend is folded into `RetakePipeline`):
 ```python
 from ltx_pipelines_mlx import RetakePipeline
 
-pipe = RetakePipeline(model_dir="dgrauet/ltx-2.3-mlx-q8")
+pipe = RetakePipeline(model_dir="<model-pack>")
 
 # Retake: regenerate latent frames 1-3
 video_lat, audio_lat = pipe.retake_from_video(
@@ -305,7 +305,7 @@ ltx-2-mlx slice ~/footage/*.mp4 --interval 4 --fps 24 --res 384x384 \
 # 2. Encode the clips into latents + conditions for training
 #    (the directories are walked recursively, so the per-source subfolders work)
 ltx-2-mlx preprocess --videos ./clips --captions ./clips \
-  --model dgrauet/ltx-2.3-mlx-q8 -o ./data
+  --model <model-pack> -o ./data
 
 # 3. Train
 ltx-2-mlx train --config packages/ltx-trainer/configs/lora_t2v.yaml
@@ -472,17 +472,17 @@ Higher frame counts require more RAM. With int4 on 32GB, 97 frames at 512x320 is
 
 | Variant | HuggingFace | Size | RAM |
 |---------|-------------|------|-----|
-| bf16 | [dgrauet/ltx-2.3-mlx](https://huggingface.co/dgrauet/ltx-2.3-mlx) | ~42 GB | 64 GB+, or 32 GB with `--low-ram` |
-| int8 | [dgrauet/ltx-2.3-mlx-q8](https://huggingface.co/dgrauet/ltx-2.3-mlx-q8) | ~26 GB | 32 GB+, or 16 GB with `--low-ram` |
-| int4 | [dgrauet/ltx-2.3-mlx-q4](https://huggingface.co/dgrauet/ltx-2.3-mlx-q4) | ~12 GB | 16 GB+ |
-| bf16 (2.5) | [dgrauet/ltx-2.5-mlx](https://huggingface.co/dgrauet/ltx-2.5-mlx) | ~120 GB | `--low-ram` on 32 GB |
-| int8 (2.5) | [dgrauet/ltx-2.5-mlx-q8](https://huggingface.co/dgrauet/ltx-2.5-mlx-q8) | ~75 GB | recommended for 2.5 |
-| int4 (2.5) | [dgrauet/ltx-2.5-mlx-q4](https://huggingface.co/dgrauet/ltx-2.5-mlx-q4) | ~47 GB | lower quality |
+| bf16 | `<account>/ltx-2.3-mlx` | ~42 GB | 64 GB+, or 32 GB with `--low-ram` |
+| int8 | `<account>/ltx-2.3-mlx-q8` | ~26 GB | 32 GB+, or 16 GB with `--low-ram` |
+| int4 | `<account>/ltx-2.3-mlx-q4` | ~12 GB | 16 GB+ |
+| bf16 (2.5) | `<account>/ltx-2.5-mlx` | ~120 GB | `--low-ram` on 32 GB |
+| int8 (2.5) | `<account>/ltx-2.5-mlx-q8` | ~75 GB | recommended for 2.5 |
+| int4 (2.5) | `<account>/ltx-2.5-mlx-q4` | ~47 GB | lower quality |
 
 The 2.5 packs carry both the dev and the distilled transformer plus the Gemma-4 text tower, so
 their size is the download, not what one pipeline loads.
 
-Weights are pre-converted to MLX format by [mlx-forge](https://github.com/dgrauet/mlx-forge).
+Weights are pre-converted to MLX format by the external `mlx-forge` conversion tool.
 
 ## Packages
 
@@ -495,8 +495,8 @@ Weights are pre-converted to MLX format by [mlx-forge](https://github.com/dgraue
 ## Resources
 
 - [LTX-2](https://github.com/Lightricks/LTX-2) — Lightricks reference (ltx-core + ltx-pipelines + ltx-trainer)
-- [mlx-forge](https://github.com/dgrauet/mlx-forge) — weight conversion tool
-- Pre-converted weights — HuggingFace collections for [LTX-2.3](https://huggingface.co/collections/dgrauet/ltx-23) and [LTX-2.5](https://huggingface.co/collections/dgrauet/ltx-25-6a90c410ff65a75f8aeae402)
+- Weight conversion: the external `mlx-forge` tool (upstream checkpoint → MLX layout)
+- Pre-converted weights — bring your own converted pack (a local directory or any HuggingFace repo id in MLX layout)
 - [MLX](https://github.com/ml-explore/mlx) — Apple Silicon ML framework
 
 ## License

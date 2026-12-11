@@ -195,7 +195,7 @@ graph TD
 
 | 组 | 适用子命令 | 内容 |
 |---|---|---|
-| `_add_base_args:61-110` | generate, a2v, ic-lora, retake, extend, lipdub | `-p/--prompt`（必填）、`-o/--output`（必填）、`-m/--model`（默认 `dgrauet/ltx-2.3-mlx-q8`）、`--gemma`（默认 `mlx-community/gemma-3-12b-it-4bit`）、`-s/--seed`（-1）、`-q/--quiet`、四个 `--stepwise-*` |
+| `_add_base_args:61-110` | generate, a2v, ic-lora, retake, extend, lipdub | `-p/--prompt`（必填）、`-o/--output`（必填）、`-m/--model`（必填，无默认）、`--gemma`（默认 `mlx-community/gemma-3-12b-it-4bit`）、`-s/--seed`（-1）、`-q/--quiet`、四个 `--stepwise-*` |
 | `_add_generation_args:293-377` | generate, a2v, ic-lora | `-H` 480、`-W` 704、`-f`、`--frame-rate`（必填）、`--low-ram`；tiling 三个 flag 仅 generate |
 | `_add_negative_prompt_arg:190` | generate, a2v, retake, extend | `--negative-prompt` |
 | `_add_nag_args:210` | generate | `--nag`、`--nag-scale`、`--nag-alpha`、`--nag-tau`、`--nag-video-only` |
@@ -386,7 +386,7 @@ graph LR
 | M6 数值偏差排查（G25） | ✅ DONE（2026-12-10） | `fde/m6-g25-parity` | `3d5432c`、`ddbd172`（T5 不复现，README 记 resolved；harness 修为 fp32/CPU） |
 | M7 本机 GPU 数值偏差排查（G28） | ✅ DONE（2026-12-10） | 直接在 `main`（用户决定） | `tests/conftest.py` + `tests/test_sparse_attention.py`（根因：MLX NAX / `MLX_ENABLE_TF32` 默认 1；记录见 REQUIREMENTS.md 的 G28 机制记录） |
 
-> **2026-12-10 落地方式（用户决定）**：不走 PR。`main` 已从 `fb838fb` 快进到 `b00a0fc`，蓝图与 M1–M6 的 37 个提交全部在本地 `main` 上；未推送（`origin` 为上游 `dgrauet/ltx-2-mlx`，`main` 受保护）。`fde/*` 六个分支保留为各里程碑的提交记录。M7 起直接在 `main` 上工作。
+> **2026-12-11 落地方式（用户决定）**：仓库重置为单提交历史（`c4246e0`），推送至本仓库 `master`；M1–M6 与文档修正的净变更都包含在初始提交中，原 `fde/*` 本地分支随之清除。
 
 ## 架构决策记录
 
@@ -400,7 +400,7 @@ graph LR
 |---|---|:--:|:--:|
 | `docs/adr/0001-load-preconverted-weights-only.md` | 只加载预转换权重，不在本包做权重转换 | ✓✓✓ | 转换在 mlx-forge；无 torch 依赖；`validate_config_matches_weights` |
 | `docs/adr/0002-block-streaming-mmap-shared-block.md` | 块流式用 mmap + 单个编译共享块，不移植上游 CUDA 流式 | ✓✓✓ | `loader/block_streaming.py`、`mx.compile(shared, inputs=shared)`、`_base.py:219` |
-| `docs/adr/0003-pre-1-0-versioning.md` | `0.y` 段当 major，`0.z` 为增量 | ✓✓✓ | CHANGELOG 前言、release-please 配置、commitlint |
+| `docs/adr/0003-pre-1-0-versioning.md` | `0.y` 段当 major，`0.z` 为增量 | ✓✓✓ | CLAUDE.md 版本规则、release-please 配置、commitlint |
 | `docs/adr/0004-pixel-space-positions.md` | RoPE 位置用像素空间（带因果修正）÷ fps，不用 latent 下标 | ✓✓✓ | `utils/positions.py` 的实际实现 |
 
 未采纳：成熟度分级只放文档、不进代码——可逆，不满足"难以逆转"；理由已写在 `docs/PIPELINE_MATURITY.md` §How to read this in code。
@@ -412,7 +412,7 @@ graph LR
 - **层级**:
   - 单元 / 契约（无权重）：多数测试
   - 权重门控：18 个文件，依赖 `tests/conftest.py` 的模块常量 `MODEL_DIR`（HF 缓存里的 2.3 q8）与 `LTX25_Q8_DIR`（硬编码 `~/Work/mlx/models/ltx-2.5-mlx-q8`）——**不是环境变量**（G11）
-  - PT parity：`tests/parity_*_reference.py` 与 `tests/parity_keyframe/`，需独立 torch 环境，不在默认套件
+  - PT parity：`tests/parity_*_reference.py`，需独立 torch 环境，不在默认套件
   - 回归基线：`tests/regression/`（seed 9803402，goldens `g1_two_stage` / `g2_hq` / `g3b_hedgehog`），只有配置在 pytest 内
 - **CI 门禁** **O**: `lint`（ruff check + format --check）、`syntax`（`ast.parse`）、`test`（macos-15，3.11 / 3.12，`uv run ty check` + `pytest -m "not slow"`）、`commitlint`（PR 标题）
 - **文档同步守护**: `tests/test_docs_flags.py`（7 个子命令的 flag 互见）、`tests/test_cli_help.py`（分级标签与示例）
@@ -424,7 +424,7 @@ graph LR
 | 文档 | 角色 | 维护方式 |
 |---|---|---|
 | `README.md` | 用户入口：安装、快速开始、CLI 参考、权重 | 手工；未覆盖 `train` / `preprocess` / `slice`（G15） |
-| `CHANGELOG.md` | 用户可见变更 | release-please 生成（Keep-a-Changelog 形状） |
+| ~~`CHANGELOG.md`~~ | 已于 2026-12-11 移除 | 随上游历史一并清除 |
 | `docs/PIPELINES.md` | 管线选择与 flag 矩阵 | 手工；`test_docs_flags.py` 守护 flag 同步 |
 | `docs/PIPELINE_MATURITY.md` | 分级与晋升标准 | 手工；`test_cli_help.py` 守护 help 标签 |
 | `CLAUDE.md` | AI 协作约定（165 KB） | 手工；与代码有多处偏差（见缺口清单） |

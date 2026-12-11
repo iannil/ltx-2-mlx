@@ -13,7 +13,7 @@ import argparse
 import json
 from pathlib import Path
 
-from tests.regression.config import GOLDENS
+from tests.regression.config import GOLDENS, MODEL
 from tests.regression.metrics import (
     audio_l1,
     audio_stft_l1,
@@ -34,6 +34,8 @@ def main() -> None:
     ap.add_argument("--only", choices=list(GOLDENS))
     args = ap.parse_args()
 
+    if not MODEL:
+        raise SystemExit("set LTX2_REGRESSION_MODEL=<pack dir or HF repo> before verifying")
     manifest = json.loads(MANIFEST.read_text())
     for t in (args.against, args.tag):
         if t not in manifest:

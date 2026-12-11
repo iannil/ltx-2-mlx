@@ -201,6 +201,8 @@ def test_cli_generate_distilled_lora_defaults_to_none(monkeypatch):
         [
             "ltx-2-mlx",
             "generate",
+            "--model",
+            "test/pack",
             "--two-stage",
             "--prompt",
             "a fox",
@@ -341,7 +343,21 @@ def _run_cli_generate(monkeypatch, *mode_args: str) -> dict:
     monkeypatch.setattr(cli, "_print_result", lambda *a, **k: None)
     monkeypatch.setattr(
         "sys.argv",
-        ["ltx-2-mlx", "generate", *mode_args, "--prompt", "a fox", "-f", "9", "--frame-rate", "24", "-o", "out.mp4"],
+        [
+            "ltx-2-mlx",
+            "generate",
+            "--model",
+            "test/pack",
+            *mode_args,
+            "--prompt",
+            "a fox",
+            "-f",
+            "9",
+            "--frame-rate",
+            "24",
+            "-o",
+            "out.mp4",
+        ],
     )
     cli.main()
     return captured

@@ -59,10 +59,34 @@ def _drop(argv: list[str], flag: str, n_values: int = 1) -> list[str]:
 #: A minimal valid command line per subcommand (long option names, so that a
 #: single flag can be dropped from it).
 BASE_ARGV: dict[str, list[str]] = {
-    "generate": ["generate", "--prompt", "a scene", "--output", "out.mp4", "--frame-rate", "24"],
-    "a2v": ["a2v", "--prompt", "a scene", "--output", "out.mp4", "--frame-rate", "24", "--audio", "a.wav"],
+    "generate": [
+        "generate",
+        "--model",
+        "test/pack",
+        "--prompt",
+        "a scene",
+        "--output",
+        "out.mp4",
+        "--frame-rate",
+        "24",
+    ],
+    "a2v": [
+        "a2v",
+        "--model",
+        "test/pack",
+        "--prompt",
+        "a scene",
+        "--output",
+        "out.mp4",
+        "--frame-rate",
+        "24",
+        "--audio",
+        "a.wav",
+    ],
     "retake": [
         "retake",
+        "--model",
+        "test/pack",
         "--prompt",
         "a scene",
         "--output",
@@ -76,6 +100,8 @@ BASE_ARGV: dict[str, list[str]] = {
     ],
     "extend": [
         "extend",
+        "--model",
+        "test/pack",
         "--prompt",
         "a scene",
         "--output",
@@ -87,6 +113,8 @@ BASE_ARGV: dict[str, list[str]] = {
     ],
     "ic-lora": [
         "ic-lora",
+        "--model",
+        "test/pack",
         "--prompt",
         "a scene",
         "--output",
@@ -102,6 +130,8 @@ BASE_ARGV: dict[str, list[str]] = {
     ],
     "lipdub": [
         "lipdub",
+        "--model",
+        "test/pack",
         "--prompt",
         "a scene",
         "--output",
@@ -114,6 +144,8 @@ BASE_ARGV: dict[str, list[str]] = {
     ],
     "hdr-ic-lora": [
         "hdr-ic-lora",
+        "--model",
+        "test/pack",
         "--input",
         "src.mp4",
         "--output-path",
@@ -123,14 +155,26 @@ BASE_ARGV: dict[str, list[str]] = {
         "--text-embeddings",
         "e.safetensors",
     ],
-    "demosaic": ["demosaic", "--input", "src.mp4", "--output", "out.mp4"],
+    "demosaic": ["demosaic", "--model", "test/pack", "--input", "src.mp4", "--output", "out.mp4"],
     "add-mosaic": ["add-mosaic", "--input", "src.mp4", "--output", "out.mp4"],
     "enhance": ["enhance", "--prompt", "a scene"],
-    "info": ["info"],
+    "info": ["info", "--model", "test/pack"],
     "train": ["train", "--config", "c.yaml"],
-    "preprocess": ["preprocess", "--videos", "vids", "--output", "data"],
+    "preprocess": ["preprocess", "--model", "test/pack", "--videos", "vids", "--output", "data"],
     "slice": ["slice", "src.mp4", "--output", "out"],
 }
+
+
+# --- --model -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "subcommand",
+    ["generate", "a2v", "ic-lora", "retake", "extend", "lipdub", "hdr-ic-lora", "demosaic", "info", "preprocess"],
+)
+def test_model_has_no_default(subcommand):
+    """No subcommand ships a default pack: ``--model`` must point at one."""
+    assert _default(subcommand, "--model") is None
 
 
 # --- defaults --------------------------------------------------------------------------------
@@ -147,7 +191,7 @@ def test_generate_defaults():
     assert args.cfg_scale is None
     assert args.stg_scale is None
     assert args.seed == -1, "-1 means a random seed, resolved in main()"
-    assert args.model == "dgrauet/ltx-2.3-mlx-q8"
+    assert args.model == "test/pack"
     assert args.gemma == "mlx-community/gemma-3-12b-it-4bit"
     assert (args.tile_frames, args.tile_spatial, args.tile_overlap) == (1, 1, 2)
     assert (args.spatial_upscalings, args.temporal_upscalings) == (1, 0)
@@ -236,7 +280,7 @@ def test_lipdub_defaults():
 
 def test_hdr_ic_lora_defaults():
     args = _parse(BASE_ARGV["hdr-ic-lora"])
-    assert args.model == "dgrauet/ltx-2.5-mlx-q8", "the HDR path is 2.5-only"
+    assert args.model == "test/pack", "--model is explicit; no default pack exists"
     assert args.input_colorspace == "srgb_gamma"
     assert args.exr_colorspace == EXRColorSpace.ACESCG
     assert args.frame_rate is None, "the container fps is used for MP4/MOV"
@@ -256,7 +300,7 @@ def test_enhance_defaults():
 
 
 def test_info_defaults():
-    assert _parse(BASE_ARGV["info"]).model == "dgrauet/ltx-2.3-mlx-q8"
+    assert _parse(BASE_ARGV["info"]).model == "test/pack"
 
 
 def test_train_defaults():
@@ -266,7 +310,7 @@ def test_train_defaults():
 
 def test_preprocess_defaults():
     args = _parse(BASE_ARGV["preprocess"])
-    assert args.model == "dgrauet/ltx-2.3-mlx-q8"
+    assert args.model == "test/pack"
     assert args.gemma == "mlx-community/gemma-3-12b-it-4bit"
     assert args.height is None and args.width is None, "keep the source size"
     assert args.max_frames == 97
@@ -280,7 +324,7 @@ def test_preprocess_defaults():
 
 def test_demosaic_defaults():
     args = _parse(BASE_ARGV["demosaic"])
-    assert args.model == "dgrauet/ltx-2.3-mlx-q8"
+    assert args.model == "test/pack"
     assert args.gemma == "mlx-community/gemma-3-12b-it-4bit"
     assert args.lora == []
     assert args.mask is None

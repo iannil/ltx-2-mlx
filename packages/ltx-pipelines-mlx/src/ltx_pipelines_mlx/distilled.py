@@ -198,7 +198,7 @@ class DistilledPipeline(TI2VidTwoStagesPipeline):
 
     Args:
         model_dir: Path to model weights or HuggingFace repo ID. Must
-            contain the distilled checkpoint (e.g. ``dgrauet/ltx-2.3-mlx-q8``
+            contain the distilled checkpoint (e.g. a converted MLX pack
             ships ``transformer-distilled.safetensors``).
         gemma_model_id: Gemma model for text encoding.
         low_memory: Aggressive memory management.

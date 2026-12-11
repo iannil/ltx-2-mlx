@@ -7,6 +7,12 @@ drift).
 
 from __future__ import annotations
 
+import os
+
+#: The pack to capture / verify against; no default (set ``LTX2_REGRESSION_MODEL``).
+#: The harness entry points refuse to run while this is empty.
+MODEL = os.environ.get("LTX2_REGRESSION_MODEL", "")
+
 SEED = 9803402
 
 PROMPT = (
@@ -21,7 +27,6 @@ PROMPT = (
 )
 
 NEG_PROMPT = ""
-MODEL = "dgrauet/ltx-2.3-mlx-q8"
 FPS = 24
 
 GEN_HEIGHT, GEN_WIDTH, GEN_FRAMES = 480, 704, 33

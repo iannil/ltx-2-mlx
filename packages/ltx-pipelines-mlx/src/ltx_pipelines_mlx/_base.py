@@ -536,7 +536,7 @@ class BasePipeline:
             raise FileNotFoundError(
                 f"Dev transformer not found: {dev_path}\n"
                 "This pipeline requires the dev model for CFG guidance.\n"
-                "Use: --model dgrauet/ltx-2.3-mlx-q8"
+                "Pass --model pointing at a converted pack directory."
             )
         return self._load_transformer_with_optional_streaming(dev_path)
 
@@ -591,15 +591,13 @@ class BasePipeline:
 
         if not weights_path.exists():
             expected = "spatial_upscaler_x2_v1_0.safetensors" if self._is_25 else "spatial_upscaler_x2_v1_1.safetensors"
-            repo = "dgrauet/ltx-2.5-mlx-q8" if self._is_25 else "dgrauet/ltx-2.3-mlx-q8"
             raise FileNotFoundError(
                 f"Spatial upsampler weights not found in {self.model_dir} "
                 f"(looked for {', '.join(f'{s}*.safetensors' for s in stems)}). "
                 "Stage-2 upscaling requires it; without "
                 "it the latent is upscaled by an untrained module and the "
-                "output degrades into a periodic 'mosaic' grid. Download it, "
-                f"e.g.: hf download {repo} "
-                f"{expected} --local-dir {self.model_dir}"
+                "output degrades into a periodic 'mosaic' grid. Put the pack's "
+                f"{expected} into the pack directory (or point --model at a pack that has it)."
             )
         return weights_path
 

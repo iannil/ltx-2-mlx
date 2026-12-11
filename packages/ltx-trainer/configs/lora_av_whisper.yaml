@@ -19,15 +19,15 @@
 #   2. Preprocess (video + text + audio latents):
 #      ltx-2-mlx preprocess --videos ./whisper_clips --captions ./whisper_clips \
 #        --with-audio --height 384 --width 384 --max-frames 97 --frame-rate 24 \
-#        --model dgrauet/ltx-2.3-mlx-q8 -o ./whisper_data
+#        --model <model-pack> -o ./whisper_data
 #
 #   3. Train:
 #      ltx-2-mlx train --config packages/ltx-trainer/configs/lora_av_whisper.yaml
 
 model:
-  # Local path to the model snapshot dir (run `huggingface-cli download dgrauet/ltx-2.3-mlx-q8`
+  # Local path to the model snapshot dir (download your converted pack with huggingface-cli first)
   # then point this at .../snapshots/<hash>). ~ is expanded.
-  model_path: ~/.cache/huggingface/hub/models--dgrauet--ltx-2.3-mlx-q8/snapshots/latest
+  model_path: ~/.cache/huggingface/hub/models--<account>--ltx-2.3-mlx-q8/snapshots/latest
   # Train the LoRA on the non-distilled DEV base (correct target for a style LoRA
   # used in the dev-based one-stage / two-stage inference pipelines).
   transformer_file: transformer-dev.safetensors

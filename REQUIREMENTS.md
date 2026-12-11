@@ -23,8 +23,8 @@
 | R1 | CLI 用户 | `ltx-2-mlx <14 个子命令>` | O `cli.py` |
 | R2 | 程序化调用方 | `ltx_pipelines_mlx` 导出 14 个管线类 + `BasePipeline` + 7 个 block | O `ltx_pipelines_mlx/__init__.py` |
 | R3 | 训练用户 | `slice` → `preprocess` → `train --config YAML` | O `cli.py:1241-1305` |
-| R4 | 权重供应方（外部） | mlx-forge 产出的 MLX 格式 pack；HF `dgrauet/ltx-2.3-mlx*`、`ltx-2.5-mlx*` | O 加载契约（见 CONTEXT.md §权重文件契约） |
-| R5 | 上游参考实现（外部） | Lightricks LTX-2 的 `ltx-core` / `ltx-pipelines`，移植真源 | O `tests/parity_*`、`tests/parity_keyframe/` |
+| R4 | 权重供应方（外部） | MLX 格式 pack（本地目录或 HF repo id，自行准备） | O 加载契约（见 CONTEXT.md §权重文件契约） |
+| R5 | 上游参考实现（外部） | Lightricks LTX-2 的 `ltx-core` / `ltx-pipelines`，移植真源 | O `tests/parity_*` |
 | R6 | LoRA 供应方（外部） | Lightricks gated IC-LoRA / detailing / HDR LoRA；社区 LoRA | O `ic_lora.py`、`dfr.py`、`hdr_ic_lora.py` |
 | R7 | 维护者 | 向受保护的 `main` 提 PR，conventional commits | O `.github/workflows/ci.yml`、`commitlint.config.mjs` |
 | R8 | 发布机器人 | release-please App + relock workflow | O `.github/workflows/release-please.yml`、`relock-on-release.yml` |
@@ -243,9 +243,9 @@
 | G22 | core 中无测试导入的模块：`utils/diffusion.py`、`model/audio_vae/processor.py` | `ltx_core_mlx` | 无直接测试覆盖 | **已修复**（M2 `bd1c0b3`：两个模块各一组无权重单测，mel 链路对独立 NumPy 参考实现比对） |
 | G23 | 覆盖率配置无 `fail_under`，CI 不传 `--cov` | `pyproject.toml`、`.github/workflows/ci.yml` | 覆盖率不设门槛 | **已修复**（M2 `7cd136a`：`fail_under = 75`，CI 的 test job 单次 pytest 调用带 `--cov`（3.11/3.12 双版本同时生效）；实测无 pack 形态 79.42 %，留 4.4 点余量作棘轮） |
 | G24 | CLI 的默认值、必填项、拒绝矩阵无测试；`test_cli_help.py` 只检查分级标签与示例，`test_docs_flags.py` 只检查 7 个子命令的 flag 是否互见于文档 | `tests/` | CLI 契约的回归靠人工 | **已修复**（M1 `5c920fa`：新增 `tests/test_cli_contract.py`（70 条 parser 级断言）钉住默认值、必填项与拒绝矩阵） |
-| G25 | 关键帧路径的 PT 对照：VAE decoder 前向与上游**不一致**（max 0.97，57% rel），2026-05-06 调查记录；默认测试套件不跟踪它，当前状态未知 | `tests/parity_keyframe/README.md` | 可能是已知未修的数值偏差 | **已解决**（M6 `3d5432c` + `ddbd172`：当前 HEAD 重跑 T5 **不复现**——fp32/CPU max_abs 1.72e-5（rel 0.001%），逐帧平坦；根因 `6c38f1e`（2026-05-06，`spatial_padding_mode` reflect→zeros）当日已修，只是判决表从未更新；README 记带日期的 resolved 段（环境、四行 dtype/设备对照表、上游 drift 说明）；T5 脚本同步改为双侧 fp32 + 默认 CPU（`LTX_T5_DEVICE=gpu` 可注释 GPU 行），实测 CPU OK / GPU 6.0e-3 = G28 内核噪声） |
+| G25 | 关键帧路径的 PT 对照：VAE decoder 前向与上游**不一致**（max 0.97，57% rel），2026-05-06 调查记录；默认测试套件不跟踪它，当前状态未知 | （parity_keyframe 已于 2026-12-11 移除） | 可能是已知未修的数值偏差 | **已解决**（M6 `3d5432c` + `ddbd172`：当前 HEAD 重跑 T5 **不复现**——fp32/CPU max_abs 1.72e-5（rel 0.001%），逐帧平坦；根因 `6c38f1e`（2026-05-06，`spatial_padding_mode` reflect→zeros）当日已修，只是判决表从未更新；README 记带日期的 resolved 段（环境、四行 dtype/设备对照表、上游 drift 说明）；T5 脚本同步改为双侧 fp32 + 默认 CPU（`LTX_T5_DEVICE=gpu` 可注释 GPU 行），实测 CPU OK / GPU 6.0e-3 = G28 内核噪声） |
 | G26 | `_simple_dataloader` 丢弃最后不满批 | `trainer.py:1120-1121` | `batch_size > 1` 且数据集大小为奇数时静默丢样本 | **已修复**（M3 `96032da`：`drop_last: bool = False`，余量批默认保留） |
-| G27 | `main` 领先于最近发布：CHANGELOG 最新 0.18.0（2026-10-22），`main` 有到 2026-12-03 的提交 | `CHANGELOG.md`、`git log` | 未发布的工作已在 `main` 上（观察，非缺陷） | 已复核 |
+| G27 | `main` 领先于最近发布：CHANGELOG 最新 0.18.0（2026-10-22），`main` 有到 2026-12-03 的提交 | `git log`（CHANGELOG.md 已移除） | 未发布的工作已在 `main` 上（观察，非缺陷） | 已复核 |
 | G28 | 本机 GPU 测试基线红：40 个非 slow 测试在 Apple M5 Max（applegpu_g17s，Darwin 27，MLX 0.32.2）上失败，同一 commit `fb838fb` 的 GitHub CI（macos-15）为绿；强制 CPU 默认设备后其中 29 个通过（`test_sparse_attention.py` 的 11 个需 Metal 内核，CPU/GPU 均失败属预期）。`na3d` 探针：GPU 对参考 maxdiff 6.28e-3 vs CPU 4.77e-07。分布：`test_sparse_attention.py`(16)、`test_diffvae_na.py`(16)、`test_unfused_lora.py`(3)、`test_diffvae_blocks.py`(2)、`test_diffvae_chunked.py` / `test_diffvae_decoder.py` / `test_diffvae_layers.py` / `test_block_streaming.py`（各 1）。M2 启用 2.5 pack 后另发现两条同类：`test_duration_head.py::test_duration_head_pinned_regression`（slow，GPU 上 4.088955 vs 4.090651，rel 4.1e-4；CPU 上三值复现到 ~2e-7）、`test_diffvae_decoder.py::test_origin_tile_matches_untiled_on_its_exclusive_region`（仅独立运行时失败：新增的 slow pack 载入用例打乱未播种的 `mx.random` 流；单独跑通过，整文件在 CPU 上 24 通过）。有效基线：非 slow 40 条，含 slow 41 条 | `tests/`，本机环境 | 环境相关（M5 Max GPU 内核数值差异），非本轮改动引入；里程碑验收门槛为"相对基线无新增失败" | **已解决**（M7，2026-12-10 记录）：根因是 MLX 的 NAX 路径，与本仓库代码无关；40 条全部恢复通过，无新增失败 |
 | G29 | `AudioProcessor.waveform_to_mel` 对短于 `n_fft//2 + 1` 的波形返回负帧数 → 空 mel（`(B, 0, n_mels)`）而不报错；torchaudio 同场景抛异常 | `model/audio_vae/processor.py` | 极短音频静默产出空张量，下游形状错误难定位 | **已修复**（`processor.py` 对 `T <= n_fft // 2` 抛 `ValueError`，`tests/test_audio_processor.py` 补单测） |
 | G30 | `ltx_core_mlx.utils.diffusion.to_denoised` 仓库内无调用方（仅 `components/diffusion_steps.py::EulerDiffusionStep` 用 `to_velocity`） | `utils/diffusion.py` | 上游对齐用的镜像符号，属 M4 死代码范围 | **已解决**（M4 `fb001a8`：按 D6 保留并标注 upstream-parity mirror；无权重单测已由 M2 `bd1c0b3` 覆盖） |

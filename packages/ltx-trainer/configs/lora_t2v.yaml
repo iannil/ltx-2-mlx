@@ -8,8 +8,8 @@
 #      ltx-2-mlx train --config configs/lora_t2v.yaml
 
 model:
-  # Local path to model weights (run `huggingface-cli download dgrauet/ltx-2.3-mlx-q8` first)
-  model_path: ~/.cache/huggingface/hub/models--dgrauet--ltx-2.3-mlx-q8/snapshots/latest
+  # Local path to model weights (download your converted pack with huggingface-cli first)
+  model_path: ~/.cache/huggingface/hub/models--<account>--ltx-2.3-mlx-q8/snapshots/latest
   text_encoder_path: mlx-community/gemma-3-12b-it-4bit
   training_mode: lora
 
