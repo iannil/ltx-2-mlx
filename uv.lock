@@ -461,7 +461,7 @@ dependencies = [
 [package.optional-dependencies]
 all = [
     { name = "colour-science" },
-    { name = "ltx-pipelines-mlx", extra = ["hdr"] },
+    { name = "ltx-pipelines-mlx", extra = ["demosaic", "hdr"] },
     { name = "ltx-trainer-mlx" },
     { name = "openexr" },
     { name = "pytest" },
@@ -494,7 +494,7 @@ trainer = [
 [package.metadata]
 requires-dist = [
     { name = "colour-science", marker = "extra == 'dev'", specifier = ">=0.4.6" },
-    { name = "ltx-2-mlx", extras = ["trainer", "hdr", "dev"], marker = "extra == 'all'" },
+    { name = "ltx-2-mlx", extras = ["trainer", "hdr", "demosaic", "dev"], marker = "extra == 'all'" },
     { name = "ltx-core-mlx", editable = "packages/ltx-core-mlx" },
     { name = "ltx-pipelines-mlx", editable = "packages/ltx-pipelines-mlx" },
     { name = "ltx-pipelines-mlx", extras = ["demosaic"], marker = "extra == 'demosaic'", editable = "packages/ltx-pipelines-mlx" },
