@@ -124,8 +124,14 @@ class ShiftedLogitNormalTimestepSampler(TimestepSampler):
         percentile_999 = mx.sigmoid(mx.array(mu + self.normal_999_percentile))
         percentile_005 = mx.sigmoid(mx.array(mu + self.normal_005_percentile))
 
-        # Stretch to [0, 1] range by normalizing between percentiles
-        zero_terminal_raw = (logitnormal_samples - percentile_005) / (percentile_999 - percentile_005)
+        # Stretch to [0, 1] range by normalizing between percentiles; guard against
+        # 0/0 NaN when std == 0 or extreme seq_length saturates float32 sigmoid.
+        denom = percentile_999 - percentile_005
+        zero_terminal_raw = mx.where(
+            denom > 1e-7,
+            (logitnormal_samples - percentile_005) / mx.maximum(denom, mx.array(1e-7)),
+            logitnormal_samples,
+        )
 
         # Reflect small values around eps for numerical stability
         stretched_logit = mx.where(

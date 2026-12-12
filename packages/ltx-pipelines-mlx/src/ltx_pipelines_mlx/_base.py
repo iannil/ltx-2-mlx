@@ -508,6 +508,16 @@ class BasePipeline:
         """Load VAE encoder via the :class:`ImageConditioner` block."""
         self.image_conditioner.load()
 
+    def _upsample_latent(self, video_half: mx.array, *, upsampler=None) -> mx.array:
+        """Denormalize -> upsample -> renormalize -> materialize a `(B, C, F, H, W)` latent."""
+        up = self.upsampler if upsampler is None else upsampler
+        assert up is not None and self.vae_encoder is not None
+        video_denorm = self.vae_encoder.denormalize_latent(video_half.transpose(0, 2, 3, 4, 1)).transpose(0, 4, 1, 2, 3)
+        video_up = up(video_denorm)
+        video_upscaled = self.vae_encoder.normalize_latent(video_up.transpose(0, 2, 3, 4, 1)).transpose(0, 4, 1, 2, 3)
+        mx.eval(video_upscaled)
+        return video_upscaled
+
     def _load_audio_encoder(self) -> None:
         """Load audio VAE encoder + processor via the AudioConditioner block."""
         self.audio_conditioner.load()

@@ -768,44 +768,6 @@ def decode_video_frames_rgb(
     return frames, info
 
 
-def load_mask_frames(
-    mask_path: str,
-    target_height: int,
-    target_width: int,
-    num_frames: int,
-) -> list[np.ndarray]:
-    """Load a mask image (broadcast to all frames) or mask video as ``[0, 1]`` float32 masks."""
-    p = Path(mask_path)
-    if not p.exists():
-        raise FileNotFoundError(f"Mask file not found: {mask_path}")
-
-    img_exts = {".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff"}
-    if p.suffix.lower() in img_exts:
-        with Image.open(p) as im:
-            gray = im.convert("L").resize((target_width, target_height), Image.BILINEAR)
-            arr = (np.array(gray, dtype=np.float32) / 255.0).clip(0.0, 1.0)
-        return [arr.copy() for _ in range(num_frames)]
-
-    raw_frames, _ = decode_video_frames_rgb(str(p), max_frames=num_frames)
-    if not raw_frames:
-        raise ValueError(f"Mask video produced 0 frames: {mask_path}")
-
-    masks: list[np.ndarray] = []
-    for f in raw_frames:
-        gray_u8 = f.mean(axis=2).astype(np.uint8)
-        if gray_u8.shape != (target_height, target_width):
-            gray_u8 = np.array(
-                Image.fromarray(gray_u8).resize((target_width, target_height), Image.BILINEAR),
-                dtype=np.uint8,
-            )
-        masks.append((gray_u8.astype(np.float32) / 255.0).clip(0.0, 1.0))
-
-    # Pad with last mask if mask video is slightly shorter than source
-    while len(masks) < num_frames:
-        masks.append(masks[-1].copy())
-    return masks[:num_frames]
-
-
 def encode_frames_with_audio(
     frames_rgb: Sequence[np.ndarray],
     output_path: str,

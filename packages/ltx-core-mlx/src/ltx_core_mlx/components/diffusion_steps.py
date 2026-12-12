@@ -104,8 +104,10 @@ class EulerAncestralDiffusionStep:
     ) -> mx.array:
         sigma = float(sigmas[step_index])
         sigma_next = float(sigmas[step_index + 1])
-        if sigma_next == 0:
+        if sigma_next == 0 or sigma == 0:
             return denoised_sample.astype(sample.dtype)
+        if not 0.0 <= self.eta <= 1.0:
+            raise ValueError(f"EulerAncestralDiffusionStep requires eta in [0, 1], got {self.eta}")
         if self.eta > 0 and noise is None:
             raise ValueError("EulerAncestralDiffusionStep requires a noise tensor when eta > 0")
 
@@ -121,8 +123,9 @@ class EulerAncestralDiffusionStep:
         if self.eta > 0:
             alpha_next = 1.0 - sigma_next
             alpha_down = 1.0 - sigma_down
-            renoise_coeff = max(sigma_next**2 - sigma_down**2 * alpha_next**2 / alpha_down**2, 0.0) ** 0.5
-            x_next = (alpha_next / alpha_down) * x_next + noise.astype(mx.float32) * self.s_noise * renoise_coeff
+            if abs(alpha_down) > 1e-12:
+                renoise_coeff = max(sigma_next**2 - sigma_down**2 * alpha_next**2 / alpha_down**2, 0.0) ** 0.5
+                x_next = (alpha_next / alpha_down) * x_next + noise.astype(mx.float32) * self.s_noise * renoise_coeff
         return x_next.astype(sample.dtype)
 
 
@@ -163,10 +166,10 @@ class Res2sDiffusionStep:
             sigma_down = sigma_next
             sigma_up = mx.zeros_like(sigma_next)
 
-        # Replace NaNs (sigma_up -> 0, sigma_down -> sigma_next, alpha_ratio -> 1)
-        sigma_up = mx.where(mx.isnan(sigma_up), mx.zeros_like(sigma_up), sigma_up)
-        sigma_down = mx.where(mx.isnan(sigma_down), sigma_next.astype(sigma_down.dtype), sigma_down)
-        alpha_ratio = mx.where(mx.isnan(alpha_ratio), mx.ones_like(alpha_ratio), alpha_ratio)
+        # Replace NaNs and Infs (sigma_up -> 0, sigma_down -> sigma_next, alpha_ratio -> 1)
+        sigma_up = mx.where(mx.isfinite(sigma_up), sigma_up, mx.zeros_like(sigma_up))
+        sigma_down = mx.where(mx.isfinite(sigma_down), sigma_down, sigma_next.astype(sigma_down.dtype))
+        alpha_ratio = mx.where(mx.isfinite(alpha_ratio), alpha_ratio, mx.ones_like(alpha_ratio))
 
         return alpha_ratio, sigma_down, sigma_up
 
@@ -185,8 +188,12 @@ class Res2sDiffusionStep:
         alpha_ratio, sigma_down, sigma_up = self.get_sde_coeff(sigma_next, sigma_up=sigma_next * eta)
         out_dtype = denoised_sample.dtype
 
-        if bool(mx.any(sigma_up == 0).item()) or bool(mx.any(sigma_next == 0).item()):
-            return denoised_sample
+        if (
+            bool(mx.any(sigma_up == 0).item())
+            or bool(mx.any(sigma_next == 0).item())
+            or bool(mx.any(sigma == sigma_next).item())
+        ):
+            return denoised_sample.astype(out_dtype)
 
         # Epsilon prediction
         eps_next = (sample - denoised_sample) / (sigma - sigma_next)
@@ -232,6 +239,8 @@ class EulerCfgPpDiffusionStep:
         """
         sigma_s = sigmas[step_index].astype(mx.float32)
         sigma_t = sigmas[step_index + 1].astype(mx.float32)
+        if float(sigma_s.item()) == 0.0:
+            return denoised_sample.astype(sample.dtype)
         # Same epsilon clamp as upstream (avoid div-by-zero when sigma == 1.0).
         _eps = mx.finfo(mx.float32).eps
         alpha_s = mx.maximum(1.0 - sigma_s, _eps)

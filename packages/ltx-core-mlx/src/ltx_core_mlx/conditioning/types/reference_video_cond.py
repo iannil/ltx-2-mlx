@@ -51,7 +51,9 @@ class VideoConditionByReferenceLatent:
 
         # Extend positions with optional spatial scaling
         new_positions = state.positions
-        if state.positions is not None and self.reference_positions is not None:
+        if state.positions is not None:
+            if self.reference_positions is None:
+                raise ValueError("reference_positions is required when state.positions is set")
             ref_pos = self.reference_positions
             if self.downscale_factor != 1:
                 # Scale spatial axes only (height=axis 1, width=axis 2), not temporal (axis 0)
@@ -64,9 +66,10 @@ class VideoConditionByReferenceLatent:
         # previously appended conditioning tokens.
         F, H, W = spatial_dims
         num_noisy = F * H * W
+        effective_attn = 1.0 if state.latent.shape[1] > num_noisy else None
         new_attn_mask = update_attention_mask(
             latent_state=state,
-            attention_mask=None,
+            attention_mask=effective_attn,
             num_noisy_tokens=num_noisy,
             num_new_tokens=num_ref,
             batch_size=state.latent.shape[0],

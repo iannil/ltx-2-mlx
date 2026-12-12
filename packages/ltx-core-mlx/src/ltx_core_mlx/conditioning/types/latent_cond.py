@@ -103,7 +103,7 @@ class VideoConditionByLatentIndex:
 
     def apply(self, state: LatentState, spatial_dims: tuple[int, int, int]) -> LatentState:
         """Apply conditioning: replace latent, clean_latent, and mask at frame indices."""
-        _F, H, W = spatial_dims
+        F, H, W = spatial_dims
         tokens_per_frame = H * W
 
         new_latent = state.latent
@@ -112,6 +112,8 @@ class VideoConditionByLatentIndex:
         mask_value = 1.0 - self.strength
 
         for i, frame_idx in enumerate(self.frame_indices):
+            if frame_idx < 0 or frame_idx >= F:
+                raise ValueError(f"frame_idx {frame_idx} is out of bounds for {F} latent frames")
             start = frame_idx * tokens_per_frame
             end = start + tokens_per_frame
             src_start = i * tokens_per_frame
@@ -125,7 +127,9 @@ class VideoConditionByLatentIndex:
             # Update latent, clean_latent, and mask together
             new_latent = mx.concatenate([new_latent[:, :start, :], frame_tokens, new_latent[:, end:, :]], axis=1)
             new_clean = mx.concatenate([new_clean[:, :start, :], frame_tokens, new_clean[:, end:, :]], axis=1)
-            frame_mask = mx.full((state.denoise_mask.shape[0], tokens_per_frame, 1), mask_value)
+            frame_mask = mx.full(
+                (state.denoise_mask.shape[0], tokens_per_frame, 1), mask_value, dtype=state.denoise_mask.dtype
+            )
             new_mask = mx.concatenate([new_mask[:, :start, :], frame_mask, new_mask[:, end:, :]], axis=1)
 
         # Token count is unchanged (frames are replaced in place), so every field this
@@ -160,11 +164,15 @@ class TemporalRegionMask:
         Returns:
             Mask of shape (1, num_frames * tokens_per_frame, 1).
         """
+        if self.start_frame < 0 or self.end_frame < self.start_frame:
+            raise ValueError(
+                f"TemporalRegionMask requires 0 <= start_frame <= end_frame, got [{self.start_frame}, {self.end_frame})"
+            )
         mask = mx.zeros((1, num_frames * tokens_per_frame, 1))
-        start = self.start_frame * tokens_per_frame
+        start = min(self.start_frame * tokens_per_frame, num_frames * tokens_per_frame)
         end = min(self.end_frame * tokens_per_frame, num_frames * tokens_per_frame)
-        # Set region to denoise
-        mask = mask.at[:, start:end, :].add(mx.ones((1, end - start, 1)))
+        if end > start:
+            mask = mask.at[:, start:end, :].add(mx.ones((1, end - start, 1)))
         return mask
 
 

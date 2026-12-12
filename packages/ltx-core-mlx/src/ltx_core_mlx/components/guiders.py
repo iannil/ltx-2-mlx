@@ -16,24 +16,6 @@ from dataclasses import dataclass, field
 import mlx.core as mx
 
 
-def projection_coef(to_project: mx.array, project_onto: mx.array) -> mx.array:
-    """Compute the scalar projection coefficient of to_project onto project_onto.
-
-    Args:
-        to_project: Array to project, shape (B, ...).
-        project_onto: Array to project onto, shape (B, ...).
-
-    Returns:
-        Scalar coefficient (B, 1) such that proj = coef * project_onto.
-    """
-    batch_size = to_project.shape[0]
-    positive_flat = to_project.reshape(batch_size, -1)
-    negative_flat = project_onto.reshape(batch_size, -1)
-    dot_product = mx.sum(positive_flat * negative_flat, axis=1, keepdims=True)
-    squared_norm = mx.sum(negative_flat**2, axis=1, keepdims=True) + 1e-8
-    return dot_product / squared_norm
-
-
 @dataclass(frozen=True)
 class MultiModalGuiderParams:
     """Parameters for the multi-modal guider."""

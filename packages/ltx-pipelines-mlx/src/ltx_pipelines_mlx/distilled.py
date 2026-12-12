@@ -748,16 +748,7 @@ class DistilledPipeline(TI2VidTwoStagesPipeline):
         Returns:
             Upscaled video latent, `(1, 128, F', H', W')`, materialized.
         """
-        up = self.upsampler if upsampler is None else upsampler
-        video_mlx = video_half.transpose(0, 2, 3, 4, 1)
-        video_denorm = self.vae_encoder.denormalize_latent(video_mlx)
-        video_denorm = video_denorm.transpose(0, 4, 1, 2, 3)
-        video_upscaled = up(video_denorm)
-        video_up_mlx = video_upscaled.transpose(0, 2, 3, 4, 1)
-        video_upscaled = self.vae_encoder.normalize_latent(video_up_mlx)
-        video_upscaled = video_upscaled.transpose(0, 4, 1, 2, 3)
-        _materialize(video_upscaled)
-        return video_upscaled
+        return super()._upsample_latent(video_half, upsampler=upsampler)
 
     def _stage2(
         self,

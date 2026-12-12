@@ -279,6 +279,18 @@ class TI2VidTwoStagesPipeline(BasePipeline):
         object.__setattr__(self.dit, "_lora_sources", existing)
         aggressive_cleanup()
 
+    def _x0_model_cls(self):
+        return X0Model
+
+    def _run_stage1_denoise(self, **kwargs):
+        return guided_denoise_loop(**kwargs)
+
+    def _run_stage2_denoise(self, **kwargs):
+        return denoise_loop(**kwargs)
+
+    def _stage2_audio_frozen(self, refine_audio: bool) -> bool:
+        return not refine_audio
+
     def _make_stage1_teacache(
         self, enable_teacache: bool, stage1_steps: int, teacache_thresh: float | None
     ) -> TeaCacheController | None:
@@ -507,9 +519,10 @@ class TI2VidTwoStagesPipeline(BasePipeline):
             tiler_1 = VideoModalityTiler(self._tile_count, latent_shape=(F, H_half, W_half))
             stage1_dit = TiledLTXModel(self.dit, tiler_1)
 
-        x0_model = X0Model(stage1_dit)
+        x0_model_cls = self._x0_model_cls()
+        x0_model = x0_model_cls(stage1_dit)
 
-        # Build guider params
+        # Build guider params (kept inline for test_guidance_params_constants AST contract)
         if video_guider_params is None:
             video_guider_params = MultiModalGuiderParams(
                 cfg_scale=cfg_scale,
@@ -533,7 +546,7 @@ class TI2VidTwoStagesPipeline(BasePipeline):
         teacache_controller = self._make_stage1_teacache(enable_teacache, stage1_steps, teacache_thresh)
 
         self._pre_denoise_flush(video_state, audio_state)
-        output_1 = guided_denoise_loop(
+        output_1 = self._run_stage1_denoise(
             model=x0_model,
             video_state=video_state,
             audio_state=audio_state,
@@ -562,14 +575,7 @@ class TI2VidTwoStagesPipeline(BasePipeline):
         gen_tokens_1 = output_1.video_latent[:, : F * H_half * W_half, :]
         video_half = self.video_patchifier.unpatchify(gen_tokens_1, (F, H_half, W_half))
 
-        video_mlx = video_half.transpose(0, 2, 3, 4, 1)  # (B,C,F,H,W) -> (B,F,H,W,C)
-        video_denorm = self.vae_encoder.denormalize_latent(video_mlx)
-        video_denorm = video_denorm.transpose(0, 4, 1, 2, 3)
-        video_upscaled = self.upsampler(video_denorm)
-        video_up_mlx = video_upscaled.transpose(0, 2, 3, 4, 1)
-        video_upscaled = self.vae_encoder.normalize_latent(video_up_mlx)
-        video_upscaled = video_upscaled.transpose(0, 4, 1, 2, 3)
-        mx.eval(video_upscaled)
+        video_upscaled = self._upsample_latent(video_half)
 
         # Derive full-resolution dims from actual upscaled shape
         H_full = H_half * 2
@@ -633,7 +639,7 @@ class TI2VidTwoStagesPipeline(BasePipeline):
             seed=seed + 2,
             sigma=start_sigma,
             initial_latent=audio_tokens_1,
-            frozen=not refine_audio,
+            frozen=self._stage2_audio_frozen(refine_audio),
         )
 
         # Stage 2 reuses the same x0_model as stage 1 by default. With
@@ -644,10 +650,10 @@ class TI2VidTwoStagesPipeline(BasePipeline):
             from ltx_core_mlx.components.modality_tiling import TiledLTXModel, VideoModalityTiler
 
             tiler_2 = VideoModalityTiler(self._tile_count, latent_shape=(F, H_full, W_full))
-            stage2_x0_model = X0Model(TiledLTXModel(self.dit, tiler_2))
+            stage2_x0_model = x0_model_cls(TiledLTXModel(self.dit, tiler_2))
 
         self._pre_denoise_flush(video_state_2, audio_state_2)
-        output_2 = denoise_loop(
+        output_2 = self._run_stage2_denoise(
             model=stage2_x0_model,
             video_state=video_state_2,
             audio_state=audio_state_2,

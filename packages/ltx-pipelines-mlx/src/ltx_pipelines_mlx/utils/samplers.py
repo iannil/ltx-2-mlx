@@ -731,6 +731,123 @@ def _sde_step(
     return x_noised.astype(mx.bfloat16)
 
 
+def _make_teacache_pass_runner(
+    model,
+    should_compute_full: bool,
+    capture_bucket: dict,
+    cached_bucket: dict | None,
+    record_residuals: bool,
+) -> Callable[[str, dict], tuple[mx.array, mx.array]]:
+    """Return a per-pass callable that either captures residuals or replays cached ones."""
+    if should_compute_full:
+
+        def _compute(label: str, kwargs: dict) -> tuple[mx.array, mx.array]:
+            if record_residuals:
+
+                def _capture(v_res: mx.array, a_res: mx.array) -> None:
+                    capture_bucket[label] = (v_res, a_res)
+
+                return model(**kwargs, tap=_capture)
+            return model(**kwargs, tap=None)
+
+        return _compute
+
+    def _replay(label: str, kwargs: dict) -> tuple[mx.array, mx.array]:
+        assert cached_bucket is not None
+        v_res, a_res = cached_bucket[label]
+
+        def _override(v_hidden: mx.array, a_hidden: mx.array) -> tuple[mx.array, mx.array]:
+            return v_hidden + v_res, a_hidden + a_res
+
+        return model(**kwargs, block_stack_override=_override)
+
+    return _replay
+
+
+def _run_guided_passes(
+    *,
+    base_kwargs: dict,
+    video_text_embeds: mx.array,
+    audio_text_embeds: mx.array,
+    video_guider,
+    audio_guider,
+    batch_size: int,
+    run_pass: Callable[[str, dict], tuple[mx.array, mx.array]],
+    on_cond_done: Callable[[], None] | None = None,
+) -> tuple[
+    mx.array,
+    mx.array,
+    mx.array | float,
+    mx.array | float,
+    mx.array | float,
+    mx.array | float,
+    mx.array | float,
+    mx.array | float,
+]:
+    """Execute the up-to-4 guidance passes (cond, uncond, STG perturbed, isolated modality)."""
+    cond_kw = {**base_kwargs, "video_text_embeds": video_text_embeds, "audio_text_embeds": audio_text_embeds}
+    cond_v, cond_a = run_pass("cond", cond_kw)
+    if on_cond_done is not None:
+        on_cond_done()
+
+    neg_v: mx.array | float = 0.0
+    neg_a: mx.array | float = 0.0
+    if video_guider.do_unconditional_generation() or audio_guider.do_unconditional_generation():
+        neg_kw = {
+            **base_kwargs,
+            "video_text_embeds": (
+                video_guider.negative_context if video_guider.negative_context is not None else video_text_embeds
+            ),
+            "audio_text_embeds": (
+                audio_guider.negative_context if audio_guider.negative_context is not None else audio_text_embeds
+            ),
+            "video_cross_attention_mask": None,  # never mask the negative prompt
+            "audio_cross_attention_mask": None,
+        }
+        neg_v, neg_a = run_pass("uncond", neg_kw)
+
+    ptb_v: mx.array | float = 0.0
+    ptb_a: mx.array | float = 0.0
+    if video_guider.do_perturbed_generation() or audio_guider.do_perturbed_generation():
+        perturbation_list: list[Perturbation] = []
+        if video_guider.do_perturbed_generation():
+            perturbation_list.append(
+                Perturbation(type=PerturbationType.SKIP_VIDEO_SELF_ATTN, blocks=video_guider.params.stg_blocks)
+            )
+        if audio_guider.do_perturbed_generation():
+            perturbation_list.append(
+                Perturbation(type=PerturbationType.SKIP_AUDIO_SELF_ATTN, blocks=audio_guider.params.stg_blocks)
+            )
+        ptb_kw = {
+            **base_kwargs,
+            "video_text_embeds": video_text_embeds,
+            "audio_text_embeds": audio_text_embeds,
+            "perturbations": BatchedPerturbationConfig(
+                perturbations=[PerturbationConfig(perturbations=perturbation_list)] * batch_size
+            ),
+        }
+        ptb_v, ptb_a = run_pass("ptb", ptb_kw)
+
+    mod_v: mx.array | float = 0.0
+    mod_a: mx.array | float = 0.0
+    if video_guider.do_isolated_modality_generation() or audio_guider.do_isolated_modality_generation():
+        mod_perturbations = [
+            Perturbation(type=PerturbationType.SKIP_A2V_CROSS_ATTN, blocks=None),
+            Perturbation(type=PerturbationType.SKIP_V2A_CROSS_ATTN, blocks=None),
+        ]
+        mod_kw = {
+            **base_kwargs,
+            "video_text_embeds": video_text_embeds,
+            "audio_text_embeds": audio_text_embeds,
+            "perturbations": BatchedPerturbationConfig(
+                perturbations=[PerturbationConfig(perturbations=mod_perturbations)] * batch_size
+            ),
+        }
+        mod_v, mod_a = run_pass("mod", mod_kw)
+
+    return cond_v, cond_a, neg_v, neg_a, ptb_v, ptb_a, mod_v, mod_a
+
+
 def res2s_denoise_loop(
     model: X0Model,
     video_state: LatentState,
@@ -903,74 +1020,17 @@ def res2s_denoise_loop(
             kw = {**base_kwargs, "video_text_embeds": video_text_embeds, "audio_text_embeds": audio_text_embeds}
             v_x0, a_x0 = run_pass("cond", kw)
         else:
-            # Guided prediction (CFG/STG/modality)
             video_guider = video_guider_factory.build_from_sigma(sig)
             audio_guider = audio_guider_factory.build_from_sigma(sig)
-
-            # 1. Conditioned prediction
-            cond_kw = {**base_kwargs, "video_text_embeds": video_text_embeds, "audio_text_embeds": audio_text_embeds}
-            cond_v, cond_a = run_pass("cond", cond_kw)
-
-            # 2. Unconditional prediction for CFG
-            neg_v: mx.array | float = 0.0
-            neg_a: mx.array | float = 0.0
-            if video_guider.do_unconditional_generation() or audio_guider.do_unconditional_generation():
-                neg_v_embeds = (
-                    video_guider.negative_context if video_guider.negative_context is not None else video_text_embeds
-                )
-                neg_a_embeds = (
-                    audio_guider.negative_context if audio_guider.negative_context is not None else audio_text_embeds
-                )
-                neg_kw = {
-                    **base_kwargs,
-                    "video_text_embeds": neg_v_embeds,
-                    "audio_text_embeds": neg_a_embeds,
-                    "video_cross_attention_mask": None,  # never mask the negative prompt
-                    "audio_cross_attention_mask": None,
-                }
-                neg_v, neg_a = run_pass("uncond", neg_kw)
-
-            # 3. Perturbed prediction for STG
-            ptb_v: mx.array | float = 0.0
-            ptb_a: mx.array | float = 0.0
-            if video_guider.do_perturbed_generation() or audio_guider.do_perturbed_generation():
-                perturbation_list: list[Perturbation] = []
-                if video_guider.do_perturbed_generation():
-                    perturbation_list.append(
-                        Perturbation(type=PerturbationType.SKIP_VIDEO_SELF_ATTN, blocks=video_guider.params.stg_blocks)
-                    )
-                if audio_guider.do_perturbed_generation():
-                    perturbation_list.append(
-                        Perturbation(type=PerturbationType.SKIP_AUDIO_SELF_ATTN, blocks=audio_guider.params.stg_blocks)
-                    )
-                ptb_config = PerturbationConfig(perturbations=perturbation_list)
-                ptb_kw = {
-                    **base_kwargs,
-                    "video_text_embeds": video_text_embeds,
-                    "audio_text_embeds": audio_text_embeds,
-                    "perturbations": BatchedPerturbationConfig(perturbations=[ptb_config] * B),
-                }
-                ptb_v, ptb_a = run_pass("ptb", ptb_kw)
-
-            # 4. Isolated modality prediction
-            mod_v: mx.array | float = 0.0
-            mod_a: mx.array | float = 0.0
-            if video_guider.do_isolated_modality_generation() or audio_guider.do_isolated_modality_generation():
-                mod_perturbations = [
-                    Perturbation(type=PerturbationType.SKIP_A2V_CROSS_ATTN, blocks=None),
-                    Perturbation(type=PerturbationType.SKIP_V2A_CROSS_ATTN, blocks=None),
-                ]
-                mod_kw = {
-                    **base_kwargs,
-                    "video_text_embeds": video_text_embeds,
-                    "audio_text_embeds": audio_text_embeds,
-                    "perturbations": BatchedPerturbationConfig(
-                        perturbations=[PerturbationConfig(perturbations=mod_perturbations)] * B
-                    ),
-                }
-                mod_v, mod_a = run_pass("mod", mod_kw)
-
-            # 5. Apply guiders
+            cond_v, cond_a, neg_v, neg_a, ptb_v, ptb_a, mod_v, mod_a = _run_guided_passes(
+                base_kwargs=base_kwargs,
+                video_text_embeds=video_text_embeds,
+                audio_text_embeds=audio_text_embeds,
+                video_guider=video_guider,
+                audio_guider=audio_guider,
+                batch_size=B,
+                run_pass=run_pass,
+            )
             v_x0 = video_guider.calculate(cond_v, neg_v, ptb_v, mod_v, denoise_mask=video_state.denoise_mask)
             a_x0 = audio_guider.calculate(cond_a, neg_a, ptb_a, mod_a, denoise_mask=audio_state.denoise_mask)
 
@@ -1013,32 +1073,14 @@ def res2s_denoise_loop(
         captured_residuals: dict = {"stage1": {}, "stage2": {}}
         cached_residuals = teacache.previous_residual if (teacache is not None and not should_compute_full) else None
 
-        def _make_capture_tap(stage: str, label: str):
-            def _t(v_res, a_res):
-                captured_residuals[stage][label] = (v_res, a_res)  # noqa: B023
-
-            return _t
-
-        def _make_override(stage: str, label: str):
-            v_res, a_res = cached_residuals[stage][label]  # noqa: B023
-
-            def _o(v_hidden, a_hidden):
-                return v_hidden + v_res, a_hidden + a_res
-
-            return _o
-
         def _stage_run_pass(stage: str):
-            if should_compute_full:  # noqa: B023
-
-                def _rp(label: str, kwargs: dict):
-                    pass_tap = _make_capture_tap(stage, label) if (tap is not None or teacache is not None) else None
-                    return model(**kwargs, tap=pass_tap)
-            else:
-
-                def _rp(label: str, kwargs: dict):
-                    return model(**kwargs, block_stack_override=_make_override(stage, label))
-
-            return _rp
+            return _make_teacache_pass_runner(
+                model=model,
+                should_compute_full=should_compute_full,  # noqa: B023
+                capture_bucket=captured_residuals[stage],  # noqa: B023
+                cached_bucket=cached_residuals[stage] if cached_residuals is not None else None,  # noqa: B023
+                record_residuals=(tap is not None or teacache is not None),
+            )
 
         # Stage 1: evaluate at current point
         denoised_v1, denoised_a1 = _predict(video_x, audio_x, sigma, run_pass=_stage_run_pass("stage1"))
@@ -1316,122 +1358,40 @@ def guided_denoise_loop(
         if teacache is not None:
             should_compute_full = teacache.should_compute(step_idx, gate_signal)
 
-        # Pass-level helpers: capture residual on compute path, override on skip.
-        # Each loop iteration creates fresh dicts so no state leaks across steps.
         captured_residuals: dict = {}
         cached_residuals = teacache.previous_residual if (teacache is not None and not should_compute_full) else None
+        _run_pass = _make_teacache_pass_runner(
+            model=model,
+            should_compute_full=should_compute_full,
+            capture_bucket=captured_residuals,
+            cached_bucket=cached_residuals,
+            record_residuals=(tap is not None or teacache is not None),
+        )
 
-        def _make_capture_tap(label: str):
-            """Return a tap callback that stores (v_res, a_res) under label."""
+        def _on_cond_done() -> None:
+            if tap is not None and "cond" in captured_residuals:  # noqa: B023
+                v_res, a_res = captured_residuals["cond"]  # noqa: B023
+                tap(step_idx, gate_signal, v_res, a_res)  # noqa: B023
 
-            # Closures are constructed and consumed within the same loop iteration — safe.
-            def _capture(v_res: mx.array, a_res: mx.array) -> None:
-                captured_residuals[label] = (v_res, a_res)  # noqa: B023
-
-            return _capture
-
-        def _make_override(label: str):
-            """Return a block_stack_override that adds the cached residual."""
-            # cached_residuals is bound at definition time (read from previous step).
-            v_res, a_res = cached_residuals[label]  # noqa: B023
-
-            def _override(v_hidden: mx.array, a_hidden: mx.array) -> tuple[mx.array, mx.array]:
-                return v_hidden + v_res, a_hidden + a_res
-
-            return _override
-
-        def _run_pass(label: str, kwargs: dict) -> tuple[mx.array, mx.array]:
-            """Run one guidance pass, capturing or replaying residuals."""
-            if should_compute_full:  # noqa: B023
-                # Always capture residuals on compute path so teacache (or tap) can use them.
-                pass_tap = _make_capture_tap(label) if (tap is not None or teacache is not None) else None
-                return model(**kwargs, tap=pass_tap)
-            else:
-                return model(**kwargs, block_stack_override=_make_override(label))
-
-        # --- 1. Conditioned prediction (positive context) ---
-        cond_kwargs = {
-            **base_kwargs,
-            "video_text_embeds": video_text_embeds,
-            "audio_text_embeds": audio_text_embeds,
-        }
-        cond_video_x0, cond_audio_x0 = _run_pass("cond", cond_kwargs)
-
-        if tap is not None and "cond" in captured_residuals:
-            v_res, a_res = captured_residuals["cond"]
-            tap(step_idx, gate_signal, v_res, a_res)
-
-        # --- 2. Unconditional prediction for CFG ---
-        neg_video_x0: mx.array | float = 0.0
-        neg_audio_x0: mx.array | float = 0.0
-
-        if video_guider.do_unconditional_generation() or audio_guider.do_unconditional_generation():
-            neg_video_embeds = (
-                video_guider.negative_context if video_guider.negative_context is not None else video_text_embeds
-            )
-            neg_audio_embeds = (
-                audio_guider.negative_context if audio_guider.negative_context is not None else audio_text_embeds
-            )
-
-            neg_kwargs = {
-                **base_kwargs,
-                "video_text_embeds": neg_video_embeds,
-                "audio_text_embeds": neg_audio_embeds,
-                "video_cross_attention_mask": None,  # never mask the negative prompt
-                "audio_cross_attention_mask": None,
-            }
-            neg_video_x0, neg_audio_x0 = _run_pass("uncond", neg_kwargs)
-
-        # --- 3. Perturbed prediction for STG ---
-        ptb_video_x0: mx.array | float = 0.0
-        ptb_audio_x0: mx.array | float = 0.0
-
-        if video_guider.do_perturbed_generation() or audio_guider.do_perturbed_generation():
-            perturbation_list: list[Perturbation] = []
-            if video_guider.do_perturbed_generation():
-                perturbation_list.append(
-                    Perturbation(
-                        type=PerturbationType.SKIP_VIDEO_SELF_ATTN,
-                        blocks=video_guider.params.stg_blocks,
-                    )
-                )
-            if audio_guider.do_perturbed_generation():
-                perturbation_list.append(
-                    Perturbation(
-                        type=PerturbationType.SKIP_AUDIO_SELF_ATTN,
-                        blocks=audio_guider.params.stg_blocks,
-                    )
-                )
-            perturbation_config = PerturbationConfig(perturbations=perturbation_list)
-            batched_perturbations = BatchedPerturbationConfig(perturbations=[perturbation_config] * B)
-
-            ptb_kwargs = {
-                **base_kwargs,
-                "video_text_embeds": video_text_embeds,
-                "audio_text_embeds": audio_text_embeds,
-                "perturbations": batched_perturbations,
-            }
-            ptb_video_x0, ptb_audio_x0 = _run_pass("ptb", ptb_kwargs)
-
-        # --- 4. Isolated modality prediction ---
-        mod_video_x0: mx.array | float = 0.0
-        mod_audio_x0: mx.array | float = 0.0
-
-        if video_guider.do_isolated_modality_generation() or audio_guider.do_isolated_modality_generation():
-            mod_perturbation_list = [
-                Perturbation(type=PerturbationType.SKIP_A2V_CROSS_ATTN, blocks=None),
-                Perturbation(type=PerturbationType.SKIP_V2A_CROSS_ATTN, blocks=None),
-            ]
-            mod_perturbation_config = PerturbationConfig(perturbations=mod_perturbation_list)
-            mod_batched_perturbations = BatchedPerturbationConfig(perturbations=[mod_perturbation_config] * B)
-
-            mod_kwargs = {
-                **base_kwargs,
-                "video_text_embeds": video_text_embeds,
-                "audio_text_embeds": audio_text_embeds,
-                "perturbations": mod_batched_perturbations,
-            }
-            mod_video_x0, mod_audio_x0 = _run_pass("mod", mod_kwargs)
+        (
+            cond_video_x0,
+            cond_audio_x0,
+            neg_video_x0,
+            neg_audio_x0,
+            ptb_video_x0,
+            ptb_audio_x0,
+            mod_video_x0,
+            mod_audio_x0,
+        ) = _run_guided_passes(
+            base_kwargs=base_kwargs,
+            video_text_embeds=video_text_embeds,
+            audio_text_embeds=audio_text_embeds,
+            video_guider=video_guider,
+            audio_guider=audio_guider,
+            batch_size=B,
+            run_pass=_run_pass,
+            on_cond_done=_on_cond_done,
+        )
 
         if teacache is not None and should_compute_full:
             teacache.cache_residual(captured_residuals)

@@ -161,6 +161,10 @@ def distribute_segment_lengths(
     the ``None`` beats. Lengths are then clamped so the running sum never exceeds
     ``latent_frames``.
     """
+    if num_segments < 1:
+        raise ValueError(f"num_segments must be >= 1, got {num_segments}")
+    if latent_frames < 0:
+        raise ValueError(f"latent_frames must be >= 0, got {latent_frames}")
     if specified_lengths is None:
         step = -(-latent_frames // num_segments)  # ceil division
         lengths = [step] * num_segments
@@ -169,6 +173,8 @@ def distribute_segment_lengths(
             raise ValueError(
                 f"segment length count ({len(specified_lengths)}) must match number of local prompts ({num_segments})"
             )
+        if any(length is not None and length < 0 for length in specified_lengths):
+            raise ValueError(f"specified_lengths must be non-negative, got {specified_lengths}")
         auto_idx = [i for i, length in enumerate(specified_lengths) if length is None]
         if auto_idx:
             pinned_total = sum(length for length in specified_lengths if length is not None)
@@ -240,6 +246,10 @@ def _check_segments(
         )
     # numpy silently clips out-of-bounds column slices, which would ungate a segment
     # without warning. Reject ranges past the text axis.
+    if any(start < 0 or start >= end for start, end in token_ranges):
+        raise ValueError(
+            f"Prompt Relay token ranges {token_ranges} must satisfy 0 <= start < end"
+        )
     if any(end > num_text_tokens for _, end in token_ranges):
         raise ValueError(
             f"Prompt Relay token ranges {token_ranges} exceed the text axis (num_text_tokens={num_text_tokens})"

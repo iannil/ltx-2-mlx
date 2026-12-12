@@ -451,7 +451,9 @@ class TiledLTXModel:
             video_out = self._tiler.blend(tile_video_out, tile, ctx, output=video_out)
             audio_outs.append(tile_audio_out)
 
-        if len(audio_outs) == 1:
+        if not audio_outs or audio_outs[0] is None:
+            audio_out = None
+        elif len(audio_outs) == 1:
             audio_out = audio_outs[0]
         else:
             audio_out = mx.mean(mx.stack(audio_outs, axis=0), axis=0)

@@ -879,8 +879,13 @@ def seconds_to_clamped_num_frames(
     frames = snap_frames_to_grid(raw_frames, time_scale)
     if frames < min_frames:
         # Round up to next grid point: ceiling division on the grid
-        # Formula: -(-((min_frames - 1) // time_scale)) * time_scale + 1
-        frames = min(-(-(min_frames - 1) // time_scale) * time_scale + 1, max_frames)
+        ceil_grid = -(-(min_frames - 1) // time_scale) * time_scale + 1
+        if ceil_grid > max_frames:
+            raise ValueError(
+                f"No valid 1 + {time_scale}*k frame count exists in [{min_frames}, {max_frames}] "
+                f"(next grid point is {ceil_grid})"
+            )
+        frames = ceil_grid
     return frames
 
 

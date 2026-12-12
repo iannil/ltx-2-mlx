@@ -15,19 +15,6 @@ import numpy as np
 from ltx_core_mlx.utils.ffmpeg import find_ffmpeg, probe_video_info
 
 
-def get_video_frame_count(video_path: str | Path) -> int:
-    """Get the number of frames in a video file.
-
-    Args:
-        video_path: Path to the video file.
-
-    Returns:
-        Number of frames in the video.
-    """
-    info = probe_video_info(str(video_path))
-    return info.num_frames
-
-
 def read_video(video_path: str | Path, max_frames: int | None = None) -> tuple[mx.array, float]:
     """Load frames from a video file using ffmpeg.
 

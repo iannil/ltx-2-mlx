@@ -92,7 +92,9 @@ class ICLoraPipeline(BasePipeline):
         self._is_25 = is_ltx25_pack(self.model_dir)
 
         # Resolve LoRA paths (download from HuggingFace if needed)
-        self._lora_paths = [(_resolve_lora_path(p), s) for p, s in (lora_paths or [])]
+        from ltx_pipelines_mlx.utils._orchestration import resolve_lora_path
+
+        self._lora_paths = [(resolve_lora_path(p), s) for p, s in (lora_paths or [])]
         # Task LoRAs attached as run-time adapters (LTX2_LORA_MODE=unfused), detached in place.
         self._lora_adapters: AttachedLoras | None = None
         self._loras_fused: bool = False
@@ -646,18 +648,7 @@ class ICLoraPipeline(BasePipeline):
 
         # --- Stage 2: Upscale + refine (clean distilled model unless the IC-LoRA stays on) ---
         # Upscale with denormalize/renormalize wrapping (matching reference).
-        # Reference: un_normalize -> upsampler -> normalize using VAE encoder stats.
-        # Without this, the upsampler produces garbage for Stage 2.
-        assert self.upsampler is not None
-        assert self.vae_encoder is not None
-        video_mlx = video_half.transpose(0, 2, 3, 4, 1)  # (B,C,F,H,W) -> (B,F,H,W,C)
-        video_denorm = self.vae_encoder.denormalize_latent(video_mlx)
-        video_denorm = video_denorm.transpose(0, 4, 1, 2, 3)  # back to (B,C,F,H,W)
-        video_upscaled = self.upsampler(video_denorm)
-        video_up_mlx = video_upscaled.transpose(0, 2, 3, 4, 1)  # (B,C,F,H,W) -> (B,F,H,W,C)
-        video_up_mlx = self.vae_encoder.normalize_latent(video_up_mlx)
-        video_upscaled = video_up_mlx.transpose(0, 4, 1, 2, 3)  # back to (B,C,F,H,W)
-        mx.eval(video_upscaled)
+        video_upscaled = self._upsample_latent(video_half)
 
         # upsample_only without refine: decode the upscaled latent directly,
         # skipping any Stage 2 denoise. The upsampler output is already a
@@ -955,36 +946,3 @@ def _load_mask_video(
     # Clip safety.
     mask = mx.clip(mask, 0.0, 1.0)
     return mask.astype(mx.bfloat16)
-
-
-def _resolve_lora_path(path: str) -> str:
-    """Resolve a LoRA path — download from HuggingFace if needed.
-
-    Supports:
-        - Local file paths: returned as-is if they exist.
-        - HuggingFace repo IDs: downloads the repo and finds the .safetensors file.
-          Example: "Lightricks/LTX-2.3-22b-IC-LoRA-Union-Control"
-
-    Args:
-        path: Local path or HuggingFace repo ID.
-
-    Returns:
-        Resolved local path to the .safetensors file.
-    """
-    local = Path(path)
-    if local.exists():
-        return str(local)
-
-    # Try HuggingFace download
-    from huggingface_hub import snapshot_download
-
-    logger.info(f"Downloading LoRA from HuggingFace: {path}")
-    repo_dir = Path(snapshot_download(path))
-
-    # Find the .safetensors file in the downloaded repo
-    safetensors_files = list(repo_dir.glob("*.safetensors"))
-    if not safetensors_files:
-        raise FileNotFoundError(f"No .safetensors files found in {repo_dir}")
-    if len(safetensors_files) > 1:
-        logger.warning(f"Multiple .safetensors files found, using first: {safetensors_files[0].name}")
-    return str(safetensors_files[0])

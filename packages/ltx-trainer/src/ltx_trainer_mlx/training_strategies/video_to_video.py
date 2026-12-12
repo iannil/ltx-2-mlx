@@ -105,14 +105,9 @@ class VideoToVideoStrategy(TrainingStrategy):
         ref_latents_data = batch["ref_latents"]
         ref_latents: mx.array = ref_latents_data["latents"]
 
-        # Dimensions
-        num_frames: int = int(latents["num_frames"][0].item())
-        height: int = int(latents["height"][0].item())
-        width: int = int(latents["width"][0].item())
-
-        ref_frames: int = int(ref_latents_data["num_frames"][0].item())
-        ref_height: int = int(ref_latents_data["height"][0].item())
-        ref_width: int = int(ref_latents_data["width"][0].item())
+        # Dimensions (verified uniform across batch)
+        num_frames, height, width = self._extract_uniform_dims(latents)
+        ref_frames, ref_height, ref_width = self._extract_uniform_dims(ref_latents_data)
 
         # Infer reference downscale factor
         reference_downscale_factor = _infer_reference_downscale_factor(
@@ -172,7 +167,11 @@ class VideoToVideoStrategy(TrainingStrategy):
         conditioning_mask = mx.concatenate([ref_conditioning_mask, target_conditioning_mask], axis=1)
 
         # Sample noise and sigmas for target
-        sigmas = sigma_sampler(target_latents)  # (B,) or (B, 1)
+        sigmas = (
+            sigma_sampler.sample_for(target_latents)
+            if hasattr(sigma_sampler, "sample_for")
+            else sigma_sampler(target_latents)
+        )  # (B,) or (B, 1)
         noise = mx.random.normal(target_latents.shape)
         sigmas_expanded = sigmas.reshape(-1, 1, 1)
 
@@ -267,14 +266,7 @@ class VideoToVideoStrategy(TrainingStrategy):
         # Target portion of loss mask
         target_loss_mask = inputs.video_loss_mask[:, ref_seq_len:]
 
-        # MSE loss
-        loss = (target_pred - inputs.video_targets) ** 2
-
-        # Apply and normalize by mask density
-        loss_mask = target_loss_mask[:, :, None].astype(loss.dtype)
-        loss = loss * loss_mask / mx.mean(loss_mask)
-
-        return mx.mean(loss)
+        return self._masked_mse_loss(target_pred, inputs.video_targets, target_loss_mask)
 
     def get_checkpoint_metadata(self) -> dict[str, Any]:
         """Get metadata for checkpoint files.

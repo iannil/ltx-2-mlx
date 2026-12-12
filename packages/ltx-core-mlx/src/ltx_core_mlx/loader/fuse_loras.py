@@ -145,8 +145,8 @@ def _fuse_deltas(
         Dict of fused weight entries (may include scales/biases).
     """
     if deltas is None:
-        # No LoRA for this key — copy original weight
-        result = {key: weight.astype(target_dtype)}
+        # No LoRA for this key — preserve packed uint32 quantized weights verbatim
+        result = {key: weight if is_quantized else weight.astype(target_dtype)}
         if is_quantized and scales_key:
             result[scales_key] = model_sd.sd[scales_key]
             if biases_key and biases_key in model_sd.sd:

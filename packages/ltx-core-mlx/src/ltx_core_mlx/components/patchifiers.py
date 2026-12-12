@@ -29,6 +29,10 @@ class VideoLatentPatchifier:
     """
 
     def __init__(self, patch_size_t: int = 1, patch_size_h: int = 1, patch_size_w: int = 1):
+        if (patch_size_t, patch_size_h, patch_size_w) != (1, 1, 1):
+            raise NotImplementedError(
+                f"VideoLatentPatchifier only supports (1, 1, 1) patches, got {(patch_size_t, patch_size_h, patch_size_w)}"
+            )
         self.patch_size_t = patch_size_t
         self.patch_size_h = patch_size_h
         self.patch_size_w = patch_size_w

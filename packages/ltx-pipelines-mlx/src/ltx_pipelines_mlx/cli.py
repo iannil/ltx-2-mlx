@@ -1598,40 +1598,34 @@ def _cmd_generate(args: argparse.Namespace) -> None:
             "or --nag (Normalized Attention Guidance)."
         )
 
+    common_init: dict = dict(
+        model_dir=args.model,
+        gemma_model_id=args.gemma,
+        low_memory=True,
+        low_ram_streaming=getattr(args, "low_ram", False),
+        tile_count=_build_tile_count_config(args),
+    )
+    kwargs: dict = dict(
+        prompt=prompt,
+        output_path=args.output,
+        height=args.height,
+        width=args.width,
+        num_frames=_resolve_num_frames_arg(args),
+        frame_rate=args.frame_rate,
+        seed=args.seed,
+        images=args.images,
+    )
+    if relay is not None:
+        kwargs["prompt_relay"] = relay
+
     if args.one_stage:
         from ltx_pipelines_mlx.ti2vid_one_stage import TI2VidOneStagePipeline
 
         if not args.quiet:
             print("Mode: One-Stage Dev (Euler + CFG at full resolution)")
             print(f"  Model: {args.model}")
-
-        pipe = TI2VidOneStagePipeline(
-            model_dir=args.model,
-            gemma_model_id=args.gemma,
-            low_memory=True,
-            low_ram_streaming=getattr(args, "low_ram", False),
-            dev_transformer=args.dev_transformer,
-            tile_count=_build_tile_count_config(args),
-        )
-        pipe.verbose = not args.quiet
-        pipe.stepwise = _build_stepwise(args)
-        pipe.generate_audio = not args.no_audio
-        pipe.video_decoder = args.video_decoder
-        pipe.diffvae_tile = tuple(args.diffvae_tile) if args.diffvae_tile else None
-        if lora_paths:
-            pipe._pending_loras = lora_paths
-        kwargs: dict = dict(
-            prompt=prompt,
-            output_path=args.output,
-            height=args.height,
-            width=args.width,
-            num_frames=_resolve_num_frames_arg(args),
-            frame_rate=args.frame_rate,
-            seed=args.seed,
-            images=args.images,
-            generated_keyframes=args.num_generated_keyframes,
-        )
-        # The dev one-stage pipeline uses `num_steps` (single sampler), not stage1/stage2.
+        pipe = TI2VidOneStagePipeline(**common_init, dev_transformer=args.dev_transformer)
+        kwargs["generated_keyframes"] = args.num_generated_keyframes
         if args.stage1_steps is not None:
             kwargs["num_steps"] = args.stage1_steps
         elif args.steps is not None:
@@ -1640,11 +1634,8 @@ def _cmd_generate(args: argparse.Namespace) -> None:
             kwargs["cfg_scale"] = args.cfg_scale
         if args.stg_scale is not None:
             kwargs["stg_scale"] = args.stg_scale
-        if relay is not None:
-            kwargs["prompt_relay"] = relay
         if args.negative_prompt is not None:
             kwargs["negative_prompt"] = args.negative_prompt
-        pipe.generate_and_save(**kwargs)
 
     elif args.dfr:
         from ltx_pipelines_mlx.dfr import DFRPipeline
@@ -1658,44 +1649,19 @@ def _cmd_generate(args: argparse.Namespace) -> None:
             if args.temporal_upscalings:
                 out_fps = args.frame_rate * 2**args.temporal_upscalings
                 print(f"  Temporal upscalings: {args.temporal_upscalings} ({out_fps:g} fps out)")
-
         pipe = DFRPipeline(
-            model_dir=args.model,
-            gemma_model_id=args.gemma,
-            low_memory=True,
-            low_ram_streaming=getattr(args, "low_ram", False),
-            tile_count=_build_tile_count_config(args),
+            **common_init,
             detailing_lora=args.detailing_lora,
             spatial_upscalings=args.spatial_upscalings,
             temporal_upscalings=args.temporal_upscalings,
             temporal_upsampler_path=args.temporal_upsampler_path,
         )
-        pipe.verbose = not args.quiet
-        pipe.stepwise = _build_stepwise(args)
-        pipe.generate_audio = not args.no_audio
-        pipe.video_decoder = args.video_decoder
-        pipe.diffvae_tile = tuple(args.diffvae_tile) if args.diffvae_tile else None
-        if lora_paths:
-            pipe._pending_loras = lora_paths
-        kwargs: dict = dict(
-            prompt=prompt,
-            output_path=args.output,
-            height=args.height,
-            width=args.width,
-            num_frames=_resolve_num_frames_arg(args),
-            frame_rate=args.frame_rate,
-            seed=args.seed,
-            images=args.images,
-        )
         if args.stage1_steps is not None:
             kwargs["stage1_steps"] = args.stage1_steps
         if args.stage2_steps is not None:
             kwargs["stage2_steps"] = args.stage2_steps
-        if relay is not None:
-            kwargs["prompt_relay"] = relay
         if nag is not None:
             kwargs.update(negative_prompt=args.negative_prompt, nag=nag)
-        pipe.generate_and_save(**kwargs)
 
     elif args.distilled:
         from ltx_pipelines_mlx.distilled import DistilledPipeline
@@ -1703,41 +1669,14 @@ def _cmd_generate(args: argparse.Namespace) -> None:
         if not args.quiet:
             print("Mode: Distilled Two-Stage (half-res + upscale + distilled refine)")
             print(f"  Model: {args.model}")
-
-        pipe = DistilledPipeline(
-            model_dir=args.model,
-            gemma_model_id=args.gemma,
-            low_memory=True,
-            low_ram_streaming=getattr(args, "low_ram", False),
-            tile_count=_build_tile_count_config(args),
-        )
-        pipe.verbose = not args.quiet
-        pipe.stepwise = _build_stepwise(args)
-        pipe.generate_audio = not args.no_audio
-        pipe.video_decoder = args.video_decoder
-        pipe.diffvae_tile = tuple(args.diffvae_tile) if args.diffvae_tile else None
-        if lora_paths:
-            pipe._pending_loras = lora_paths
-        kwargs: dict = dict(
-            prompt=prompt,
-            output_path=args.output,
-            height=args.height,
-            width=args.width,
-            num_frames=_resolve_num_frames_arg(args),
-            frame_rate=args.frame_rate,
-            seed=args.seed,
-            images=args.images,
-            generated_keyframes=args.num_generated_keyframes,
-        )
+        pipe = DistilledPipeline(**common_init)
+        kwargs["generated_keyframes"] = args.num_generated_keyframes
         if args.stage1_steps is not None:
             kwargs["stage1_steps"] = args.stage1_steps
         if args.stage2_steps is not None:
             kwargs["stage2_steps"] = args.stage2_steps
-        if relay is not None:
-            kwargs["prompt_relay"] = relay
         if nag is not None:
             kwargs.update(negative_prompt=args.negative_prompt, nag=nag)
-        pipe.generate_and_save(**kwargs)
 
     elif args.two_stages_hq or args.two_stage:
         if args.two_stages_hq:
@@ -1752,38 +1691,13 @@ def _cmd_generate(args: argparse.Namespace) -> None:
         if not args.quiet:
             print(f"Mode: {mode_name}")
             print(f"  Model: {args.model}")
-
         pipe = PipeClass(
-            model_dir=args.model,
-            gemma_model_id=args.gemma,
-            low_memory=True,
-            low_ram_streaming=getattr(args, "low_ram", False),
+            **common_init,
             dev_transformer=args.dev_transformer,
             distilled_lora=args.distilled_lora,
             distilled_lora_strength=args.distilled_lora_strength,
-            tile_count=_build_tile_count_config(args),
         )
-        pipe.verbose = not args.quiet
-        pipe.stepwise = _build_stepwise(args)
-        pipe.generate_audio = not args.no_audio
-        pipe.video_decoder = args.video_decoder
-        pipe.diffvae_tile = tuple(args.diffvae_tile) if args.diffvae_tile else None
-        if lora_paths:
-            pipe._pending_loras = lora_paths
-        # two-stage / HQ accept the upstream-iso multi-image conditioning list.
-        # Pass the list through; the legacy single-image path is handled inside
-        # the pipeline (image=None when images is set).
-        kwargs: dict = dict(
-            prompt=prompt,
-            output_path=args.output,
-            height=args.height,
-            width=args.width,
-            num_frames=_resolve_num_frames_arg(args),
-            frame_rate=args.frame_rate,
-            seed=args.seed,
-            images=args.images,
-            generated_keyframes=args.num_generated_keyframes,
-        )
+        kwargs["generated_keyframes"] = args.num_generated_keyframes
         if args.stage1_steps is not None:
             kwargs["stage1_steps"] = args.stage1_steps
         if args.stage2_steps is not None:
@@ -1796,13 +1710,10 @@ def _cmd_generate(args: argparse.Namespace) -> None:
             kwargs["enable_teacache"] = True
             if args.teacache_thresh is not None:
                 kwargs["teacache_thresh"] = args.teacache_thresh
-        if relay is not None:
-            kwargs["prompt_relay"] = relay
         if args.negative_prompt is not None:
             kwargs["negative_prompt"] = args.negative_prompt
         if args.refine_audio:
             kwargs["refine_audio"] = True
-        pipe.generate_and_save(**kwargs)
 
     else:
         raise SystemExit(
@@ -1814,6 +1725,15 @@ def _cmd_generate(args: argparse.Namespace) -> None:
             "  --distilled : DistilledPipeline (distilled half-res + upscale, fastest)\n"
             "  --dfr       : DFRPipeline (LTX 2.5 packs, detailing IC-LoRA at full res)"
         )
+
+    pipe.verbose = not args.quiet
+    pipe.stepwise = _build_stepwise(args)
+    pipe.generate_audio = not args.no_audio
+    pipe.video_decoder = args.video_decoder
+    pipe.diffvae_tile = tuple(args.diffvae_tile) if args.diffvae_tile else None
+    if lora_paths:
+        pipe._pending_loras = lora_paths
+    pipe.generate_and_save(**kwargs)
 
     _print_result(args.output, t0, args.quiet)
 

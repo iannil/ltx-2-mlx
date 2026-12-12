@@ -76,9 +76,11 @@ def compute_rectangular_mask_1d(
 
     mask = mx.ones(length)
     if left_ramp > 0:
-        mask = mx.concatenate([mx.zeros(left_ramp), mask[left_ramp:]])
+        lr = min(left_ramp, length)
+        mask = mx.concatenate([mx.zeros(lr), mask[lr:]])
     if right_ramp > 0:
-        mask = mx.concatenate([mask[:-right_ramp], mx.zeros(right_ramp)])
+        rr = min(right_ramp, length)
+        mask = mx.concatenate([mask[: length - rr], mx.zeros(rr)])
     return mask
 
 
@@ -619,6 +621,10 @@ def prepare_tiles_for_encoding(
 
         if overlap_px < _MINIMUM_SPATIAL_OVERLAP_PX:
             overlap_px = _MINIMUM_SPATIAL_OVERLAP_PX
+        if tile_size_px <= overlap_px:
+            raise ValueError(
+                f"tile_size_in_pixels ({tile_size_px}) must exceed effective spatial overlap ({overlap_px})"
+            )
 
         # Height (axis 3) and Width (axis 4)
         splitters[3] = split_with_symmetric_overlaps(tile_size_px, overlap_px)
@@ -634,6 +640,10 @@ def prepare_tiles_for_encoding(
 
         if overlap_frames < _MINIMUM_TEMPORAL_OVERLAP_FRAMES:
             overlap_frames = _MINIMUM_TEMPORAL_OVERLAP_FRAMES
+        if tile_size_frames <= overlap_frames:
+            raise ValueError(
+                f"tile_size_in_frames ({tile_size_frames}) must exceed effective temporal overlap ({overlap_frames})"
+            )
 
         splitters[2] = split_temporal_frames(tile_size_frames, overlap_frames)
         mappers[2] = make_mapping_operation(map_temporal_interval_to_latent, scale=_SCALE_TIME)
@@ -694,6 +704,11 @@ def split_by_count(num_tiles: int, overlap: int = 0) -> SplitOperation:
             raise ValueError(
                 f"split_by_count produced size={tile_size} <= overlap={overlap} "
                 f"for dim_size={dim_size}, num_tiles={num_tiles}"
+            )
+        if num_tiles >= 3 and tile_size < 2 * overlap:
+            raise ValueError(
+                f"split_by_count produced size={tile_size} < 2*overlap={2 * overlap} "
+                f"for dim_size={dim_size}, num_tiles={num_tiles}, which causes triple-tile overlap"
             )
         remainder = total % num_tiles
 

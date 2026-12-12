@@ -151,9 +151,12 @@ class VideoConditionByKeyframeIndex:
         # Build attention mask incrementally — num_noisy_tokens is always
         # the original generation token count, not the current sequence length
         num_noisy = F * H * W
+        # When appending a 2nd+ keyframe/reference, materialize the block mask so
+        # newly appended keyframes do not attend to previously appended references.
+        effective_attn = 1.0 if state.latent.shape[1] > num_noisy else None
         new_attn_mask = update_attention_mask(
             latent_state=state,
-            attention_mask=None,
+            attention_mask=effective_attn,
             num_noisy_tokens=num_noisy,
             num_new_tokens=num_kf,
             batch_size=state.latent.shape[0],

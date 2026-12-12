@@ -26,6 +26,8 @@ env/
 .ruff_cache/
 .mypy_cache/
 .pytest_cache/
+.testmondata*
+.hypothesis/
 .coverage
 coverage.xml
 htmlcov/

@@ -207,28 +207,31 @@ def apply_quantization(
     if not quantized_layers:
         return
 
-    # Derive bits AND group_size from the model's true in_features. The saved
-    # tensors alone are ambiguous — packed weight cols and scales cols only pin
-    # down (group_size * bits), not the split — so a g32/int4 model is
-    # indistinguishable from g64/int2 without external truth. The model's float
-    # weights still carry the real (out, in) shape, which disambiguates.
-    #
-    # group_size is derived independently of whether an explicit ``bits`` was
-    # passed: otherwise ``bits=4`` on a g32 checkpoint would leave the default
-    # group_size=64 and fail load_weights with a shape mismatch.
-    derived = _derive_quant_params(model, weights, quantized_layers)
-    if derived is not None:
-        derived_bits, group_size = derived
-        if bits is None:
-            bits = derived_bits
-    elif bits is None:
-        bits = _detect_quantization_bits(weights, group_size)
+    # Derive (bits, group_size) per quantized layer so mixed-precision or
+    # mixed-group-size checkpoints are quantized accurately instead of assuming
+    # every layer shares the first layer's parameters.
+    grouped_layers: dict[tuple[int, int], set[str]] = {}
+    fallback_layers: set[str] = set()
+    for layer_name in sorted(quantized_layers):
+        derived = _derive_quant_params(model, weights, {layer_name})
+        if derived is not None:
+            layer_bits, layer_gs = derived
+            effective_bits = bits if bits is not None else layer_bits
+            grouped_layers.setdefault((effective_bits, layer_gs), set()).add(layer_name)
+        else:
+            fallback_layers.add(layer_name)
 
-    # Build class predicate: only quantize layers that have scales in the weights
-    def _should_quantize(path: str, _module: nn.Module) -> bool:
-        return path in quantized_layers and isinstance(_module, nn.Linear)
+    if fallback_layers:
+        fb_bits = bits if bits is not None else _detect_quantization_bits(weights, group_size)
+        grouped_layers.setdefault((fb_bits, group_size), set()).update(fallback_layers)
 
-    nn.quantize(model, group_size=group_size, bits=bits, class_predicate=_should_quantize)
+    for (grp_bits, grp_size), layer_set in grouped_layers.items():
+        nn.quantize(
+            model,
+            group_size=grp_size,
+            bits=grp_bits,
+            class_predicate=lambda path, module, _ls=layer_set: path in _ls and isinstance(module, nn.Linear),
+        )
 
 
 def remap_audio_vae_keys(weights: dict[str, mx.array]) -> dict[str, mx.array]:

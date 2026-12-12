@@ -291,3 +291,24 @@ class TrainingStrategy(ABC):
                 mask = mx.concatenate([ones, zeros], axis=1)
 
         return mask
+
+    @staticmethod
+    def _extract_uniform_dims(latents: dict[str, mx.array]) -> tuple[int, int, int]:
+        """Extract `(num_frames, height, width)` and verify all batch samples agree."""
+        for key in ("num_frames", "height", "width"):
+            arr = latents[key]
+            if arr.size > 1 and not bool(mx.all(arr == arr[0]).item()):
+                raise ValueError(f"Non-uniform batch '{key}': expected identical dims across batch")
+        return (
+            int(latents["num_frames"][0].item()),
+            int(latents["height"][0].item()),
+            int(latents["width"][0].item()),
+        )
+
+    @staticmethod
+    def _masked_mse_loss(pred: mx.array, target: mx.array, loss_mask: mx.array) -> mx.array:
+        """Compute mask-density-normalized MSE loss, returning 0 when mask is all-False."""
+        loss = (pred - target) ** 2
+        mask = loss_mask[:, :, None].astype(loss.dtype)
+        density = mx.mean(mask)
+        return mx.where(density > 0, mx.mean(loss * mask / mx.maximum(density, mx.array(1e-8, dtype=loss.dtype))), 0.0)

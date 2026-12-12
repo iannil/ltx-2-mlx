@@ -300,13 +300,7 @@ class LipDubPipeline(ICLoraPipeline):
 
         # ===== Upscale =====
         video_half = self.video_patchifier.unpatchify(gen_video_tokens, (F, H_half, W_half))
-        assert self.upsampler is not None
-        video_mlx = video_half.transpose(0, 2, 3, 4, 1)
-        video_denorm = self.vae_encoder.denormalize_latent(video_mlx).transpose(0, 4, 1, 2, 3)
-        video_upscaled = self.upsampler(video_denorm)
-        video_up_mlx = self.vae_encoder.normalize_latent(video_upscaled.transpose(0, 2, 3, 4, 1))
-        video_upscaled = video_up_mlx.transpose(0, 4, 1, 2, 3)
-        _mx_materialize(video_upscaled)
+        video_upscaled = self._upsample_latent(video_half)
 
         H_full = H_half * 2
         W_full = W_half * 2

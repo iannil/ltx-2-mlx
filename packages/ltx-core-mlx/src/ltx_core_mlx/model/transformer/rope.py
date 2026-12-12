@@ -9,14 +9,8 @@ positions, NOT standard RoPE with 1/theta^k.
 from __future__ import annotations
 
 import math
-from enum import Enum
 
 import mlx.core as mx
-
-
-class RoPEType(Enum):
-    INTERLEAVED = "interleaved"
-    SPLIT = "split"
 
 
 def generate_freq_grid(

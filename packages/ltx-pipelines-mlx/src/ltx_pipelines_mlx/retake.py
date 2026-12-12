@@ -682,52 +682,19 @@ class RetakePipeline(BasePipeline):
 
         new_video_shape = (B, extend_frames * tokens_per_frame, 128)
 
-        if direction == "after":
-            video_denoise_mask = mx.concatenate(
-                [
-                    mx.zeros((B, source_tokens.shape[1], 1), dtype=mx.bfloat16),
-                    mx.ones((B, new_video_shape[1], 1), dtype=mx.bfloat16),
-                ],
-                axis=1,
-            )
-            clean_video = mx.concatenate(
-                [source_tokens, mx.zeros(new_video_shape, dtype=mx.bfloat16)],
-                axis=1,
-            )
-            audio_denoise_mask = mx.concatenate(
-                [
-                    mx.zeros((B, audio_T, 1), dtype=mx.bfloat16),
-                    mx.ones((B, extend_audio_T, 1), dtype=mx.bfloat16),
-                ],
-                axis=1,
-            )
-            clean_audio = mx.concatenate(
-                [audio_tokens, mx.zeros((B, extend_audio_T, 128), dtype=mx.bfloat16)],
-                axis=1,
-            )
-        else:  # before
-            video_denoise_mask = mx.concatenate(
-                [
-                    mx.ones((B, new_video_shape[1], 1), dtype=mx.bfloat16),
-                    mx.zeros((B, source_tokens.shape[1], 1), dtype=mx.bfloat16),
-                ],
-                axis=1,
-            )
-            clean_video = mx.concatenate(
-                [mx.zeros(new_video_shape, dtype=mx.bfloat16), source_tokens],
-                axis=1,
-            )
-            audio_denoise_mask = mx.concatenate(
-                [
-                    mx.ones((B, extend_audio_T, 1), dtype=mx.bfloat16),
-                    mx.zeros((B, audio_T, 1), dtype=mx.bfloat16),
-                ],
-                axis=1,
-            )
-            clean_audio = mx.concatenate(
-                [mx.zeros((B, extend_audio_T, 128), dtype=mx.bfloat16), audio_tokens],
-                axis=1,
-            )
+        def _pair(existing: mx.array, added: mx.array) -> mx.array:
+            return mx.concatenate([existing, added] if direction == "after" else [added, existing], axis=1)
+
+        video_denoise_mask = _pair(
+            mx.zeros((B, source_tokens.shape[1], 1), dtype=mx.bfloat16),
+            mx.ones((B, new_video_shape[1], 1), dtype=mx.bfloat16),
+        )
+        clean_video = _pair(source_tokens, mx.zeros(new_video_shape, dtype=mx.bfloat16))
+        audio_denoise_mask = _pair(
+            mx.zeros((B, audio_T, 1), dtype=mx.bfloat16),
+            mx.ones((B, extend_audio_T, 1), dtype=mx.bfloat16),
+        )
+        clean_audio = _pair(audio_tokens, mx.zeros((B, extend_audio_T, 128), dtype=mx.bfloat16))
 
         video_positions = compute_video_positions(F_total, H, W, frame_rate=frame_rate)
         audio_positions = compute_audio_positions(audio_total_T)
@@ -753,39 +720,17 @@ class RetakePipeline(BasePipeline):
         )
         audio_state = noise_latent_state(audio_state, sigma=1.0, seed=seed + 1)
 
-        num_tokens = F_total * H * W
-        sigmas = ltx2_schedule(num_steps, num_tokens=num_tokens)
-        x0_model = X0Model(self.dit)
-
-        video_gp = MultiModalGuiderParams(
+        output = self._guided_denoise(
+            video_state,
+            audio_state,
+            video_embeds,
+            audio_embeds,
+            neg_video_embeds,
+            neg_audio_embeds,
+            (F_total, H, W),
+            num_steps=num_steps,
             cfg_scale=cfg_scale,
             stg_scale=stg_scale,
-            rescale_scale=0.7,
-            modality_scale=3.0,
-            stg_blocks=[28],
-        )
-        audio_gp = MultiModalGuiderParams(
-            cfg_scale=7.0,
-            stg_scale=stg_scale,
-            rescale_scale=0.7,
-            modality_scale=3.0,
-            stg_blocks=[28],
-        )
-
-        video_factory = create_multimodal_guider_factory(video_gp, negative_context=neg_video_embeds)
-        audio_factory = create_multimodal_guider_factory(audio_gp, negative_context=neg_audio_embeds)
-
-        self._pre_denoise_flush(video_state, audio_state)
-        output = guided_denoise_loop(
-            model=x0_model,
-            video_state=video_state,
-            audio_state=audio_state,
-            video_text_embeds=video_embeds,
-            audio_text_embeds=audio_embeds,
-            video_guider_factory=video_factory,
-            audio_guider_factory=audio_factory,
-            sigmas=sigmas,
-            on_step=self._stepwise_hook(F_total, H, W),
         )
         if self.low_memory:
             aggressive_cleanup()

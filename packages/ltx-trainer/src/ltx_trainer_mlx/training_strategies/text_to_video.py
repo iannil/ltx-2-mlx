@@ -112,10 +112,8 @@ class TextToVideoStrategy(TrainingStrategy):
         latents = batch["latents"]
         video_latents: mx.array = latents["latents"]
 
-        # Video dimensions (assume uniform across batch)
-        num_frames: int = int(latents["num_frames"][0].item())
-        height: int = int(latents["height"][0].item())
-        width: int = int(latents["width"][0].item())
+        # Video dimensions (verified uniform across batch)
+        num_frames, height, width = self._extract_uniform_dims(latents)
 
         # Patchify: [B, C, F, H, W] -> [B, seq_len, C]
         video_latents, _ = self._video_patchifier.patchify(video_latents)
@@ -285,12 +283,7 @@ class TextToVideoStrategy(TrainingStrategy):
         Returns:
             Scalar loss value.
         """
-        # Video loss: masked MSE
-        video_loss = (video_pred - inputs.video_targets) ** 2
-        video_loss_mask = inputs.video_loss_mask[:, :, None].astype(video_loss.dtype)
-        # Normalize by mask density
-        video_loss = video_loss * video_loss_mask / mx.mean(video_loss_mask)
-        video_loss = mx.mean(video_loss)
+        video_loss = self._masked_mse_loss(video_pred, inputs.video_targets, inputs.video_loss_mask)
 
         # If no audio, return video loss only
         if not self.config.with_audio or audio_pred is None or inputs.audio_targets is None:
