@@ -42,6 +42,17 @@ uv sync --all-extras
 uv run ltx-2-mlx generate --model <model-pack> --two-stage --prompt "A sunset over the ocean" -f 97 --frame-rate 24 -o sunset.mp4
 ```
 
+### Web Studio (Local Visual UI)
+
+Prefer a visual interface? Launch the built-in local Web Studio (`ltx-web-mlx`) covering generation, audio/video editing, IC-LoRA, HDR, demosaic, LoRA training, output gallery, and model management:
+
+```bash
+uv sync --extra web
+uv run ltx-2-mlx-ui --open
+```
+
+The Studio runs locally at `http://127.0.0.1:7860` with light/dark themes, automatic LTX-2.3 / LTX-2.5 pack detection, drag-and-drop media inputs, serial OOM-safe job execution with instant cancellation, stepwise WebP previews, and one-click parameter recall. To develop the frontend (`frontend/`) with hot reload, run `cd frontend && bun install && bun run dev` (build static assets with `bun run build`).
+
 > **`--model` is required**: pass a local pre-converted MLX pack directory or a HuggingFace repo ID (see [Pre-converted Weights](#pre-converted-weights)). Not sure which pipeline to use? See the [decision tree in `docs/PIPELINES.md`](docs/PIPELINES.md#which-pipeline) and [production readiness matrix](docs/PIPELINE_MATURITY.md).
 
 ### Common CLI Recipes
@@ -272,6 +283,7 @@ Video VAE temporal compression is 8×, so frame counts live on `8k + 1` (off-gri
 | `ltx-core-mlx` | DiT, Conv & Diffusion Video VAE, Audio VAE/Vocoder, Gemma 3/4 encoders, conditioning, guidance |
 | `ltx-pipelines-mlx` | CLI and pipelines: T2V, I2V, A2V, Retake, Extend, Distilled, DFR, IC-LoRA, HDR IC-LoRA, LipDub |
 | `ltx-trainer-mlx` | Flow-matching LoRA fine-tuning, dataset preprocessing, clip slicing |
+| `ltx-web-mlx` | Local Web Studio (FastAPI + React SPA) via `ltx-2-mlx-ui` |
 
 - [Lightricks/LTX-2](https://github.com/Lightricks/LTX-2) — upstream reference architecture
 - [ml-explore/mlx](https://github.com/ml-explore/mlx) — Apple Silicon ML framework

@@ -48,3 +48,7 @@ Thumbs.db
 models/
 outputs/
 regression_tests/
+
+# Web Studio frontend dependencies
+frontend/node_modules/
+frontend/dist/

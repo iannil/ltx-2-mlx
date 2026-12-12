@@ -29,6 +29,8 @@ trainer = ["ltx-trainer-mlx"]
 hdr = ["ltx-pipelines-mlx[hdr]"]
 # demosaic ONNX detector backend; forwards to the pipelines package's own extra.
 demosaic = ["ltx-pipelines-mlx[demosaic]"]
+# Local Web Studio UI (FastAPI + built React SPA).
+web = ["ltx-web-mlx"]
 dev = [
     "pytest>=8.0",
     "pytest-cov>=5.0",
@@ -44,7 +46,7 @@ dev = [
     # missing, which breaks transformers' import-time scipy probe.
     "scipy>=1.10",
 ]
-all = ["ltx-2-mlx[trainer,hdr,demosaic,dev]"]
+all = ["ltx-2-mlx[trainer,hdr,demosaic,web,dev]"]
 
 [project.urls]
 Homepage = "https://github.com/iannil/ltx-2-mlx"
@@ -57,6 +59,7 @@ members = ["packages/*"]
 ltx-core-mlx = { workspace = true }
 ltx-pipelines-mlx = { workspace = true }
 ltx-trainer-mlx = { workspace = true }
+ltx-web-mlx = { workspace = true }
 
 [tool.ruff]
 line-length = 120
@@ -88,7 +91,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.isort]
-known-first-party = ["ltx_core_mlx", "ltx_pipelines_mlx", "ltx_trainer_mlx"]
+known-first-party = ["ltx_core_mlx", "ltx_pipelines_mlx", "ltx_trainer_mlx", "ltx_web_mlx"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -42,6 +42,17 @@ uv sync --all-extras
 uv run ltx-2-mlx generate --model <model-pack> --two-stage --prompt "A sunset over the ocean" -f 97 --frame-rate 24 -o sunset.mp4
 ```
 
+### Web Studio（本地可视化界面）
+
+不想记 CLI 参数？直接启动内置的本地可视化工作台（`ltx-web-mlx`），一站式覆盖视频生成、音视频编辑、IC-LoRA、HDR、去马赛克、LoRA 训练、作品画廊与模型管理：
+
+```bash
+uv sync --extra web
+uv run ltx-2-mlx-ui --open
+```
+
+启动后默认访问 `http://127.0.0.1:7860`，支持明/暗主题切换、LTX-2.3 / LTX-2.5 权重包自动识别、拖放上传素材、串行防 OOM 任务队列（支持随时取消）、Stepwise 动态预览与历史参数一键复用。如需二次开发前端（`frontend/`），可执行 `cd frontend && bun install && bun run dev`（使用 `bun run build` 重新打包静态资源）。
+
 > **`--model` 为必填项**：可传入本地预转换的 MLX 权重目录或 HuggingFace 仓库 ID（见[预转换权重](#预转换权重)）。不确定该选哪条管线？查看 [`docs/PIPELINES.md` 决策树](docs/PIPELINES.md#which-pipeline) 与 [生产就绪度矩阵](docs/PIPELINE_MATURITY.md)。
 
 ### 常用 CLI 示例
