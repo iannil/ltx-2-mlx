@@ -1,233 +1,86 @@
+<div align="center">
+
 # ltx-2-mlx
 
-Pure MLX port of [LTX-2](https://github.com/Lightricks/LTX-2) for Apple Silicon. Three-package monorepo mirroring the reference structure — inference, pipelines, and training — running natively on Metal.
+**Generate cinema-grade video and 48kHz audio locally on Apple Silicon.**
 
-## Features
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
+[![Platform: Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-MLX%20Metal-black.svg)](https://github.com/ml-explore/mlx)
+[![Version](https://img.shields.io/badge/version-0.18.0-green.svg)](pyproject.toml)
+[![GitHub Stars](https://img.shields.io/github/stars/iannil/ltx-2-mlx?style=social)](https://github.com/iannil/ltx-2-mlx)
+[![Last Commit](https://img.shields.io/github/last-commit/iannil/ltx-2-mlx)](https://github.com/iannil/ltx-2-mlx/commits/master)
 
-- **LTX-2.5** — pipeline coverage on 2.5 packs (`--distilled`, `--two-stage`, `--two-stages-hq`, `--one-stage`, `--dfr`, `a2v`, `retake`, `extend`, `ic-lora`, `hdr-ic-lora`), auto-detected from the pack (no new flag), plus **auto-predicted duration** via the DurationHead (omit `-f`, or clamp with `--auto-duration MIN:MAX`). Only `lipdub` waits on a 2.5 Dub-It LoRA; `ic-lora` runs with the IC-LoRAs Lightricks has published for 2.5. See [LTX-2.5 section](#ltx-25).
-- **Text-to-Video** — generate video + stereo 48kHz audio from a text prompt
-- **Image-to-Video** — animate a reference image; `--image PATH FRAME STRENGTH [auto|replace|guide] [CRF]` is repeatable for multi-anchor I2V, and `FRAME` may be `last`, or outside the clip for a guide (`-1` is one frame before it)
-- **Audio-to-Video** — generate video conditioned on an audio track (`a2v`, dev + CFG; `a2v --distilled` for the fast distilled path and `a2v --dfr` on the DFR base path (2.5 packs), both experimental)
-- **Retake / Extend** — edit existing videos (regenerate segments, add frames); `retake --distilled` / `extend --distilled` run on the distilled model, roughly 10–20× faster (experimental)
-- **Interpolation between images** — `generate --two-stage` with each image bound as a guide (`--image PATH FRAME STRENGTH guide`) and `--refine-audio`; this replaces the `keyframe` command, removed following upstream v1.5.0
-- **IC-LoRA** — reference video conditioning (depth/pose/edges)
-- **HDR IC-LoRA** — single-stage ACEScct SDR-to-HDR (LTX-2.5 packs) producing an HLG BT.2020 10-bit mp4 + EXR frames
-- **LipDub** *(experimental)* — lip-dub a reference video by re-syncing visuals to the source audio
-- **Two-stage generation** — half-res → neural upscale → refine
-- **HQ generation** — res_2s second-order sampler + CFG/STG guidance
-- **Prompt Relay** — sequence local prompts over time within one generation (`--segment "text" [LEN]`); a training-free Gaussian penalty gates each prompt's tokens to a slice of the timeline via the video→text and audio→text cross-attentions (`--relay-audio-strength`: default 1.0 on `--distilled` / `--dfr`, 0 on the CFG modes). Works across all generate modes; on CFG modes the masks apply to the conditional pass only.
-- **Negative prompt (`--negative-prompt`)** — custom CFG negative on every CFG pipeline (`--one-stage` / `--two-stage` / `--two-stages-hq` / a2v / retake / extend); defaults to the upstream `DEFAULT_NEGATIVE_PROMPT`. Distilled modes have no CFG and reject it, except `generate --distilled` / `--dfr` with `--nag` (experimental Normalized Attention Guidance, applied inside the text cross-attentions).
-- **Prompt enhancement** — Gemma 3 12B rewrites short prompts into detailed descriptions
-- **Training** — LoRA fine-tuning with flow matching (T2V and V2V strategies)
-- **Block streaming (`--low-ram`)** — stream transformer blocks from disk so q8 fits 16 GB Macs and bf16 fits 32 GB Macs (covers every `generate` mode including `--distilled` and `--dfr`, a2v / ic-lora / hdr-ic-lora / lipdub / retake / extend; bind-time LoRA fusion supports custom distilled-lora-strength)
-- **Modality tiling (`--tile-frames N --tile-spatial M`)** — split video tokens into spatial+temporal tiles to cap O(N²) attention activations. Combined with `--low-ram`, unblocks long / HD / 4K generations on Mac Studio (64-128 GB) that would otherwise OOM.
-- **6 model packs** — bf16 / int8 / int4 for each of LTX-2.3 and LTX-2.5 (fits 16GB–64GB Macs)
-- **3 upsamplers** — spatial 2x, spatial 1.5x, temporal 2x
+</div>
 
-> **Production readiness**: pipelines are classified as Stable / Beta /
-> Experimental. See [docs/PIPELINE_MATURITY.md](docs/PIPELINE_MATURITY.md)
-> before relying on a pipeline in production code. CLI subcommands flagged
-> `[beta]` or `[experimental]` in `--help` may have known quality
-> limitations or pre-1.0 LoRA dependencies.
+Pure MLX port of [Lightricks/LTX-2](https://github.com/Lightricks/LTX-2) (LTX-2.3 & LTX-2.5) running natively on Apple Metal — no CUDA, no cloud GPU bills, and no PyTorch runtime overhead. Generate synchronized video and 48 kHz stereo audio from text, images, audio, or control videos, and fine-tune custom LoRAs on 16–64 GB Macs.
 
-## Requirements
+⭐ **If running LTX-2 natively on your Mac saves you cloud GPU bills, [star this repo](https://github.com/iannil/ltx-2-mlx)** — it helps others find the project.
 
-- macOS with Apple Silicon (M1/M2/M3/M4)
-- Python 3.11+
-- 32GB+ RAM recommended (int8) or 16GB+ with `--low-ram`. 16GB minimum (int4 without streaming)
-- ffmpeg (for video encoding)
-- HDR (`hdr-ic-lora` only): OpenEXR via the `hdr` extra (`uv sync --extra hdr` in this repo, or `pip install 'ltx-pipelines-mlx[hdr]'`) and an ffmpeg built with `libx265`
+```mermaid
+graph LR
+    A[Text / Image / Audio / Video] --> B[ltx-pipelines-mlx<br/>CLI & Python API]
+    B --> C[ltx-core-mlx<br/>DiT · Gemma 3/4 · Audio/Video VAE]
+    C --> D[Apple Silicon Metal<br/>Block Streaming · Modality Tiling]
+    D --> E[MP4 + 48kHz Audio / HDR EXR]
+    A -.-> F[ltx-trainer-mlx<br/>Flow-Matching LoRA]
+    F --> C
+```
 
-## Installation
+---
+
+## Quick Start
+
+**Prerequisites:** macOS on Apple Silicon (M1–M5), Python 3.11+, [`uv`](https://docs.astral.sh/uv/), `ffmpeg`, and 16 GB+ RAM (32 GB+ recommended for int8; 16 GB works with int4 or `--low-ram`).
 
 ```bash
 git clone https://github.com/iannil/ltx-2-mlx.git
 cd ltx-2-mlx
 uv sync --all-extras
+uv run ltx-2-mlx generate --model <model-pack> --two-stage --prompt "A sunset over the ocean" -f 97 --frame-rate 24 -o sunset.mp4
 ```
 
-## Development
+> **`--model` is required**: pass a local pre-converted MLX pack directory or a HuggingFace repo ID (see [Pre-converted Weights](#pre-converted-weights)). Not sure which pipeline to use? See the [decision tree in `docs/PIPELINES.md`](docs/PIPELINES.md#which-pipeline) and [production readiness matrix](docs/PIPELINE_MATURITY.md).
 
-### Running the tests
+### Common CLI Recipes
 
 ```bash
-uv sync --all-extras          # or: uv sync --extra dev (pytest, ruff, ty)
-uv run pytest tests/ -m "not slow"
+# Fast distilled two-stage (LTX-2.5 auto-predicts duration when -f is omitted)
+ltx-2-mlx generate --model <ltx-2.5-pack> --distilled -p "A heavy wooden door creaks open" --frame-rate 24 -o out.mp4
+
+# Image-to-Video (multi-anchor: pin start and end frames)
+ltx-2-mlx generate --model <pack> --two-stage -p "Smooth camera pan" --image start.png 0 1.0 --image end.png last 1.0 -f 97 --frame-rate 24 -o i2v.mp4
+
+# 16 GB Mac (q8) or 32 GB Mac (bf16) with block streaming
+ltx-2-mlx generate --model <pack> --two-stage --low-ram -p "A cat walking in Tokyo" -f 97 --frame-rate 24 -o low_ram.mp4
+
+# Long or 1080p renders: stack --low-ram with modality tiling
+ltx-2-mlx generate --model <pack> --two-stages-hq --low-ram --tile-spatial 2 --tile-overlap 4 -H 1024 -W 1920 -f 97 --frame-rate 24 -p "1080p ocean cliff" -o hd.mp4
+
+# Audio-to-Video / Retake / Extend / IC-LoRA
+ltx-2-mlx a2v --model <pack> -p "Music video" --audio music.wav --frame-rate 24 -o a2v.mp4
+ltx-2-mlx retake --model <pack> -p "New action" --video source.mp4 --start 1 --end 3 -o retake.mp4
+ltx-2-mlx extend --model <pack> --distilled -p "Continue the scene" --video source.mp4 --extend-frames 4 -o extended.mp4
+ltx-2-mlx ic-lora --model <pack> -p "Scene" --lora control.safetensors 1.0 --video-conditioning depth.mp4 1.0 --frame-rate 24 -o ic.mp4
 ```
 
-The suite runs on macOS under Python 3.11 and 3.12. Tests that need model weights skip silently
-when no pack is found: the 2.3 q8 pack is read from the HuggingFace cache, and the LTX-2.5 pack is
-looked up in the `LTX25_Q8_DIR` environment variable, then `<repo>/models/ltx-2.5-mlx-q8`, then
-`~/Work/mlx/models/ltx-2.5-mlx-q8` — a directory counts only when it holds `embedded_config.json`.
+---
 
-### Coverage
+## Key Features
 
-Running the non-slow suite with coverage enforces the `fail_under` floor from
-`[tool.coverage.report]` in `pyproject.toml` (75 % today). The floor is a ratchet: re-measure with
-`uv run pytest tests/ -m "not slow" --cov=packages --cov-report=term` and raise it when the total
-goes up; never lower it to turn a red run green.
+- **Fits 16–64 GB Macs without OOM** — `--low-ram` streams transformer blocks from mmap'd safetensors (q8 fits 16 GB, bf16 fits 32 GB) and modality tiling (`--tile-frames`, `--tile-spatial`) caps $O(N^2)$ attention for long or 1080p+ clips.
+- **Full LTX-2.5 & LTX-2.3 support, auto-detected** — drop in any bf16, int8, or int4 pack with no version flag; LTX-2.5 packs bundle Gemma-4, auto-predicted clip duration (`DurationHead`), DFR detailing (`--dfr`), and single-stage ACEScct SDR-to-HDR (`hdr-ic-lora`).
+- **Synchronized video + 48 kHz stereo audio** — generate joint audio-video from text, animate multi-anchor images (`--image`), drive visuals from audio (`a2v`), or edit existing clips (`retake`, `extend`, experimental `lipdub`).
+- **Fine-grained creative control without retraining** — sequence local prompts across the timeline with Prompt Relay (`--segment`), steer motion/structure via IC-LoRA (`depth`/`pose`/`edges`), or apply `--negative-prompt` and `--nag` (Normalized Attention Guidance on distilled runs).
+- **Catch motion defects at step 4, not minute 15** — `--stepwise-image-output-dir` decodes a short animated WebP motion window every N steps (~7% overhead, independent of clip length).
+- **Train custom LoRAs natively on Apple Silicon** — `ltx-trainer-mlx` provides a 3-command flow-matching pipeline (`slice` → `preprocess` → `train`) for T2V, V2V IC-LoRA, and joint audio-video LoRAs with gradient checkpointing (`--low-ram`).
+- **Upstream-mirrored Python API & pure MLX core** — three clean workspace packages (`ltx-core-mlx`, `ltx-pipelines-mlx`, `ltx-trainer-mlx`) with zero PyTorch runtime dependency.
 
-### Judging an mlx upgrade
+---
 
-`scripts/mlx_upgrade_report.py` fingerprints this environment's numerics in layers (quantized
-matmul → text embeddings → post-denoise latents → muxed MP4), so an mlx bump can be judged on
-evidence rather than on hashes that are not expected to match. It is an on-demand tool — not part
-of the test suite — and it needs the q8 weights (it skips with a clear message when they
-are absent):
+## Python API
 
-```bash
-uv run python scripts/mlx_upgrade_report.py -o before.json
-uv lock --upgrade-package mlx --upgrade-package mlx-metal && uv sync --all-extras
-uv run python scripts/mlx_upgrade_report.py -o after.json
-uv run python scripts/mlx_upgrade_report.py --compare before.json after.json
-```
-
-## Quick Start
-
-Not sure which pipeline to reach for? See [docs/PIPELINES.md § Which pipeline?](docs/PIPELINES.md#which-pipeline) for a decision tree.
-
-### CLI
-
-```bash
-# Text-to-Video — pick a pipeline mode (one of `--two-stage`, `--two-stages-hq`, `--one-stage`, `--distilled`).
-# Two-stage is the upstream-recommended production default.
-# NOTE: -f/--frames is required on 2.3 packs (the default model below) — it
-# only defaults to an auto-predicted duration on LTX-2.5 packs. See "LTX-2.5"
-# and "CLI Reference" below.
-ltx-2-mlx generate --prompt "A sunset over the ocean" --two-stage -f 97 --frame-rate 24 -o sunset.mp4
-
-# Image-to-Video (any mode supports --image)
-ltx-2-mlx generate --prompt "Animate this" --image photo.jpg --two-stage -f 97 --frame-rate 24 -o animated.mp4
-
-# HQ (res_2s sampler, highest quality)
-ltx-2-mlx generate --prompt "A scene" --two-stages-hq --stage1-steps 20 -f 97 --frame-rate 24 -o hq.mp4
-
-# Distilled two-stage (fastest, mirrors upstream DistilledPipeline)
-ltx-2-mlx generate --prompt "A scene" --distilled -H 720 -W 1280 -f 97 --frame-rate 24 -o distilled.mp4
-
-# One-stage dev + CFG (full target res, mirrors upstream TI2VidOneStagePipeline)
-ltx-2-mlx generate --prompt "A scene" --one-stage -f 97 --frame-rate 24 -o one_stage.mp4
-
-# Audio-to-Video
-ltx-2-mlx a2v --prompt "Music video" --audio music.wav --frame-rate 24 -o a2v.mp4
-
-# Retake (regenerate frames 1-3 of a video)
-ltx-2-mlx retake --prompt "New action" --video source.mp4 --start 1 --end 3 -o retake.mp4
-
-# Extend (add 2 latent frames after)
-ltx-2-mlx extend --prompt "Continue the scene" --video source.mp4 --extend-frames 2 -o extended.mp4
-
-# Distilled extend (no CFG, only the new window is denoised; experimental)
-ltx-2-mlx extend --distilled --prompt "Continue the scene" --video source.mp4 --extend-frames 4 -o extended_fast.mp4
-
-# Interpolate between two images (guides at the first and last frame)
-ltx-2-mlx generate --two-stage --prompt "Smooth transition" --image frame1.png 0 1.0 guide --image frame2.png last 1.0 guide \
-    --refine-audio -f 97 --frame-rate 24 -o transition.mp4
-
-# Prompt enhancement
-ltx-2-mlx enhance --prompt "a cat" --mode t2v
-
-# Use int4 model (fits 16GB)
-ltx-2-mlx generate -p "A cat" --distilled -f 97 --frame-rate 24 -o cat.mp4 --model <q4-pack>
-
-# Block streaming: bf16 model on 32 GB Mac
-ltx-2-mlx generate -p "A cat" --two-stage -f 97 --frame-rate 24 -o cat.mp4 --model <bf16-pack> --low-ram
-
-# Block streaming: q8 model on 16 GB Mac
-ltx-2-mlx generate -p "A cat" --distilled -f 97 --frame-rate 24 -o cat.mp4 --model <q8-pack> --low-ram
-
-# Block streaming works on every generate mode + a2v / ic-lora / hdr-ic-lora / retake / extend
-ltx-2-mlx generate -p "A cat" -f 97 --frame-rate 24 -o cat.mp4 --two-stage --low-ram
-ltx-2-mlx generate -p "A cat" -f 97 --frame-rate 24 -o cat.mp4 --two-stages-hq --low-ram
-ltx-2-mlx a2v -p "music video" --audio music.wav --frame-rate 24 -o a2v.mp4 --low-ram
-ltx-2-mlx ic-lora -p "scene" --lora lora.safetensors 1.0 --video-conditioning depth.mp4 1.0 --frame-rate 24 --low-ram -o out.mp4
-
-# HDR IC-LoRA — SDR mp4 -> HLG master + ACEScg EXR frames (LTX-2.5 pack; gated LoRA repo)
-ltx-2-mlx hdr-ic-lora --model <ltx-2.5-pack> --input source_sdr.mp4 \
-    --hdr-lora ltx-2.5-22b-ic-lora-sdr-to-hdr-1.0.safetensors \
-    --text-embeddings ltx-2.5-22b-ic-lora-sdr-to-hdr-scene-emb.safetensors --low-ram -o out.mp4
-
-# Modality tiling: split video tokens for long/HD scenarios that exceed attention memory.
-# Stack with --low-ram for max memory savings on big targets.
-ltx-2-mlx generate -p "long scene" --two-stage --low-ram -f 97 --frame-rate 24 \
-    --tile-frames 2 --tile-overlap 4 -o long.mp4
-ltx-2-mlx generate -p "1080p scene" --two-stages-hq --low-ram -f 97 --frame-rate 24 \
-    --tile-spatial 2 --tile-overlap 4 -H 1024 -W 1920 -o hd.mp4
-
-# Model info
-ltx-2-mlx info --model <model-pack>
-```
-
-## LTX-2.5
-
-```bash
-ltx-2-mlx generate --distilled --model /path/to/ltx-2.5-mlx-q8 \
-    --prompt "a heavy wooden door creaks slowly open" --frame-rate 24 -o out.mp4
-
-# Clamp the auto-predicted duration to 2-4 seconds instead of the default [1, 20]s
-ltx-2-mlx generate --distilled --model /path/to/ltx-2.5-mlx-q8 \
-    --prompt "a heavy wooden door creaks slowly open" --auto-duration 2:4 --frame-rate 24 -o out.mp4
-```
-
-The 2.5 generation is **auto-detected from the model pack** (no new CLI
-flag). A HuggingFace repo id or a local pack
-directory both work. The pack bundles its own Gemma-4 text encoder
-(`text_encoder.safetensors`), so no `mlx-community` Gemma download happens
-on this path. `--image` (I2V) works the same as on
-2.3.
-
-**`-f/--frames` is optional on 2.5 packs**: omit it and the pack's
-`DurationHead` predicts a clip length (seconds) from the encoded prompt
-right after text encoding, snapped to the model's frame grid. Pass
-`--auto-duration MIN:MAX` (seconds) to override the predictor's clamp
-range, or pass `-f` explicitly to bypass prediction entirely (explicit
-`-f` always wins). **On 2.3 packs, `-f` stays required** — there is no
-`DurationHead` to predict from, and omitting it now raises immediately
-(`ValueError: ... Pass num_frames explicitly.`) before any Gemma load.
-
-Sampling: both stages of `--distilled` run euler-ancestral on 2.5 packs
-(8 + 3 steps, SDE noise injection; stage-2 noise seeded from `seed + 20000`),
-as upstream since v1.4.0. 2.3 packs stay deterministic Euler on both stages.
-
-The dev model + CFG two-stage pipeline also works on 2.5 packs:
-
-```bash
-ltx-2-mlx generate --model /path/to/ltx-2.5-mlx-q8 --two-stage \
-    --prompt "a heavy wooden door creaks slowly open" --frame-rate 24 -o out.mp4
-```
-
-**v1 limits on 2.5 packs**:
-
-| Feature | Status |
-|---|---|
-| `--two-stage` (dev + CFG) | supported (see above) |
-| `--two-stages-hq` (res_2s + CFG) | supported — validated e2e on 2.5 (deterministic, audio at healthy 2.3-level loudness) |
-| `DurationHead` / auto-duration (`-f` optional) | supported — `-f` defaults to an auto-predicted duration on `--one-stage`/`--distilled`/`--two-stage`/`--two-stages-hq`/`--dfr`; `--auto-duration MIN:MAX` overrides the clamp. Not available on 2.3 packs (no `DurationHead` weights); `-f` stays required there |
-| `a2v` | supported — validated e2e on 2.5 (deterministic, conditioned audio faithfully reconstructed at -36.2 dB). `a2v --distilled` / `a2v --dfr`: Experimental, validated e2e on 2.5 q8 |
-| `retake`, `extend` | supported — validated e2e on 2.5 (retake deterministic ×2; extend +N latent frames). `--low-ram` wired (mirrors upstream `offload_mode`): 49-frame retake that OOM'd now peaks at 13.8 GB |
-| `ic-lora` | runs with the IC-LoRAs Lightricks has published for 2.5 (`Lightricks/LTX-2.5-22b-IC-LoRA-*`); `--stage-2-ic-lora` keeps the IC-LoRA in stage 2 as upstream; longer multi-stage plans (`ICLoraPipeline(stages=...)`, tiled stages) are not ported |
-| `lipdub` | not yet on 2.5 (no 2.5 Dub-It LoRA published) |
-| `hdr-ic-lora` | supported, 2.5 only (single-stage ACEScct SDR-to-HDR; Experimental, validated end to end on real weights) |
-| `enhance` / `--enhance-prompt` | raises a clear error (Gemma 3-only) |
-| `--enable-teacache` | raises a clear error (not calibrated for 2.5) |
-| Prompt Relay | supported — validated e2e on 2.5 `--distilled` and the `--dfr` base path; token ranges pinned against the pack's Gemma-4 tokenizer |
-| Modality tiling | validated on 2.5 `--distilled` (`--tile-frames 2`, unconditioned and with an end anchor) |
-| Diffusion video decoder | opt-in `--video-decoder diffusion` (experimental; auto-tiled above the decode budget, `--diffvae-tile` override); conv stays the default |
-
-`lipdub` lands on 2.5 once Lightricks publishes a 2.5 Dub-It LoRA.
-
-For maximum detail on a 2.5 pack, `generate --dfr` (experimental) runs a base DFR pass with
-the official detailing IC-LoRA — see the [`generate --dfr` card](docs/PIPELINES.md#generate---dfr-experimental-ltx-25-packs-only) in the pipelines guide.
-That LoRA (`Lightricks/LTX-2.5-22b-IC-LoRA-Pixel-Spatial-Upscaler`) is a **gated** HuggingFace
-repo: accept its licence on the model page once, with the account `huggingface-cli login` uses,
-before the first `--dfr` run (the run fails before loading any model otherwise).
-
-### Python API
-
-Pick the pipeline class matching your target — every public class
-mirrors an upstream Lightricks/LTX-2 pipeline.
-
-Two-stage (recommended for most use cases — dev model + CFG + upscale):
+Every public pipeline class mirrors upstream `Lightricks/LTX-2`:
 
 ```python
 from ltx_pipelines_mlx import TI2VidTwoStagesPipeline
@@ -245,260 +98,202 @@ pipe.generate_and_save(
 )
 ```
 
-For other modes:
+Other drop-in pipeline classes:
+- `DistilledPipeline` — fastest (8+3 steps, half-res + upscale + refine)
+- `TI2VidTwoStagesHQPipeline` — highest quality (`res_2s` second-order sampler + CFG/STG)
+- `TI2VidOneStagePipeline` — full-res dev + CFG without upsampler
+- `A2VidPipelineTwoStage` — audio-conditioned video generation
+- `RetakePipeline` — both `retake_from_video(...)` and `extend_from_video(...)`
 
-- `DistilledPipeline` — fastest (distilled half-res + upscale).
-- `TI2VidTwoStagesHQPipeline` — highest quality (res_2s + CFG + upscale).
-- `TI2VidOneStagePipeline` — full-res CFG, no upscaler dependency.
+---
 
-Audio-to-Video:
+## LTX-2.5 Support
 
-```python
-from ltx_pipelines_mlx import A2VidPipelineTwoStage
+LTX-2.5 packs are **auto-detected** from `embedded_config.json` and bundle their own Gemma-4 text encoder (no separate `mlx-community` Gemma download). On 2.5 packs, `-f/--frames` is optional: omitting it lets `DurationHead` predict clip length from the prompt (clamp with `--auto-duration MIN:MAX`; on 2.3 packs, `-f` stays required).
 
-pipe = A2VidPipelineTwoStage(model_dir="<model-pack>")
-pipe.generate_and_save(
-    prompt="A musician performing",
-    output_path="a2v.mp4",
-    audio_path="music.wav",
-    frame_rate=24.0,
-)
-```
+| Capability | LTX-2.5 Status |
+| :--- | :--- |
+| `--distilled` / `--two-stage` / `--two-stages-hq` / `--one-stage` | Supported (`--distilled` uses euler-ancestral on 2.5, deterministic Euler on 2.3) |
+| `DurationHead` (`-f` optional, `--auto-duration MIN:MAX`) | Supported on all `generate` modes (2.5 only) |
+| `a2v`, `retake`, `extend` (plus `--distilled` / `--low-ram`) | Supported (`a2v --distilled` / `--dfr` experimental) |
+| `ic-lora` & `--dfr` (detailing IC-LoRA) | Supported (official Lightricks 2.5 IC-LoRAs; detailing LoRA is gated on HF) |
+| `hdr-ic-lora` (ACEScct SDR → BT.2020 HLG + EXR) | Supported, 2.5 only (experimental; requires `uv sync --extra hdr` + `libx265`) |
+| Prompt Relay (`--segment`) & Modality Tiling (`--tile-*`) | Supported (validated e2e on 2.5) |
+| Diffusion video decoder (`--video-decoder diffusion`) | Experimental opt-in (conv VAE remains default) |
+| `lipdub` / `enhance` / `--enable-teacache` | `lipdub` awaits 2.5 Dub-It LoRA; `enhance` (Gemma 3) and TeaCache are 2.3-only |
 
-Retake / Extend (single class — extend is folded into `RetakePipeline`):
+---
 
-```python
-from ltx_pipelines_mlx import RetakePipeline
+## Pre-converted Weights
 
-pipe = RetakePipeline(model_dir="<model-pack>")
+Bring any pre-converted MLX pack (local directory or HuggingFace repo ID converted via `mlx-forge`):
 
-# Retake: regenerate latent frames 1-3
-video_lat, audio_lat = pipe.retake_from_video(
-    prompt="A different scene",
-    video_path="source.mp4",
-    start_frame=1,
-    end_frame=3,
-)
+| Variant | Pack Layout | Disk Size | Recommended RAM |
+| :--- | :--- | :--- | :--- |
+| LTX-2.3 bf16 | `<account>/ltx-2.3-mlx` | ~42 GB | 64 GB+, or 32 GB with `--low-ram` |
+| LTX-2.3 int8 | `<account>/ltx-2.3-mlx-q8` | ~26 GB | 32 GB+, or 16 GB with `--low-ram` |
+| LTX-2.3 int4 | `<account>/ltx-2.3-mlx-q4` | ~12 GB | 16 GB+ |
+| LTX-2.5 bf16 | `<account>/ltx-2.5-mlx` | ~120 GB | 32 GB+ with `--low-ram` |
+| LTX-2.5 int8 | `<account>/ltx-2.5-mlx-q8` | ~75 GB | 32–64 GB+ (recommended for 2.5) |
+| LTX-2.5 int4 | `<account>/ltx-2.5-mlx-q4` | ~47 GB | Lower quality, reduced footprint |
 
-# Extend: add 2 latent frames after
-video_lat, audio_lat = pipe.extend_from_video(
-    prompt="Continue the motion",
-    video_path="source.mp4",
-    extend_frames=2,
-    direction="after",
-)
-```
+> 2.5 packs bundle both dev and distilled transformers plus Gemma-4; disk size is the full download, not what one pipeline loads into memory.
 
-## Training
+---
 
-`ltx-trainer-mlx` (bundled in `packages/ltx-trainer`) fine-tunes a LoRA with flow
-matching. The workflow is three commands: slice the raw footage, encode it into
-latents, then train.
+## Training (`ltx-trainer-mlx`)
+
+Fine-tune a LoRA in three commands (`slice` → `preprocess` → `train`):
 
 ```bash
-# 1. Slice long videos into normalized training clips (the audio is kept).
-#    One subfolder per source is written under --output.
+# 1. Slice raw footage into normalized training clips (retains audio)
 ltx-2-mlx slice ~/footage/*.mp4 --interval 4 --fps 24 --res 384x384 \
-  --caption-template "a person whispering softly into a microphone, intimate ASMR, close-up" \
-  -o ./clips
+  --caption-template "a person whispering softly into a microphone, close-up" -o ./clips
 
-# 2. Encode the clips into latents + conditions for training
-#    (the directories are walked recursively, so the per-source subfolders work)
-ltx-2-mlx preprocess --videos ./clips --captions ./clips \
-  --model <model-pack> -o ./data
+# 2. Precompute latents + text conditions (add --with-audio for AV, --reference-videos for V2V)
+ltx-2-mlx preprocess --videos ./clips --captions ./clips --model <model-pack> -o ./data
 
-# 3. Train
+# 3. Train (add --low-ram for gradient checkpointing on 64 GB Macs)
 ltx-2-mlx train --config packages/ltx-trainer/configs/lora_t2v.yaml
 ```
 
-`slice` cuts long sources into fixed-length clips and can write a caption template next
-to each one. `preprocess` encodes every clip into latents and its caption into text
-conditions; add `--with-audio` to also encode the audio into `audio_latents/` for joint
-audio-video training. `train` runs the loop described by a YAML config (`--low-ram`
-turns on gradient checkpointing, so the dev model fits on 64 GB).
+Ready-made configs in [`packages/ltx-trainer/configs/`](packages/ltx-trainer/configs/):
+- `lora_t2v.yaml` — Text-to-video LoRA (video branch flow matching)
+- `lora_v2v.yaml` — Video-to-video IC-LoRA (requires `preprocess --reference-videos`; `ltx-2-mlx add-mosaic --random-mosaic` synthesizes paired demosaic clips)
+- `lora_av_whisper.yaml` — Joint audio + video LoRA
 
-Three ready-made configs live in [`packages/ltx-trainer/configs/`](packages/ltx-trainer/configs/):
-
-| Config | Strategy |
-|--------|----------|
-| `lora_t2v.yaml` | Text-to-video LoRA — flow matching on the video branch. |
-| `lora_v2v.yaml` | Video-to-video LoRA (IC-LoRA) — trains against paired reference latents produced by `preprocess --reference-videos`. |
-| `lora_av_whisper.yaml` | Joint audio+video LoRA — the loss also covers the audio tokens (soft / breathy / whispering acoustics). |
-
-Each config's header comment spells out the preprocessing step it expects.
-
-For `lora_v2v.yaml`, pass `--reference-videos <dir>` (and optionally `--reference-height` /
-`--reference-width`, whose latent dimensions must divide the target's evenly) to
-`ltx-2-mlx preprocess` so it writes `data/.precomputed/reference_latents/` alongside
-`latents/` and `conditions/`. For demosaic V2V training, `ltx-2-mlx add-mosaic --random-mosaic`
-can synthesize paired mosaiced reference clips from clean clips. `train` refuses to start,
-before loading any model, if `reference_latents/` is missing. Validation for this strategy
-still renders plain text-to-video — it does not use the reference video.
-
-### Programmatic hooks (Python API only)
-
-`LtxvTrainer(cfg).train(...)` takes two callbacks. They are a Python-API feature: the
-`ltx-2-mlx train` CLI calls `trainer.train(disable_progress_bars=...)` and has no flag
-for either, so a run that needs them has to be driven from Python.
+<details>
+<summary>Programmatic training hooks (Python API: <code>step_callback</code> &amp; <code>metrics_callback</code>)</summary>
 
 ```python
 from pathlib import Path
-
 import yaml
-
 from ltx_trainer_mlx.config import LtxTrainerConfig
 from ltx_trainer_mlx.trainer import LtxvTrainer, StepMetrics
 
-
 def on_step(step: int, total_steps: int, sampled_video_paths: list[Path]) -> None:
-    """Once per optimizer step, after validation and checkpointing."""
     print(f"{step}/{total_steps}: {len(sampled_video_paths)} validation video(s)")
 
-
 def on_metrics(metrics: StepMetrics) -> None:
-    """Once per optimizer step, right after the update."""
     print(metrics.step, metrics.loss, metrics.lr, metrics.step_time_s, metrics.peak_memory_gb)
-
 
 trainer = LtxvTrainer(LtxTrainerConfig(**yaml.safe_load(open("lora_t2v.yaml"))))
 trainer.train(step_callback=on_step, metrics_callback=on_metrics)
 ```
 
-`step_callback` is the legacy hook; its arity is fixed at 3 and an exception in it aborts
-the run. `metrics_callback` receives a `StepMetrics` (loss, the learning rate actually
-applied, step time, MLX's peak-memory high-water mark) and adds no GPU sync; if it raises,
-the traceback is logged and it is disabled for the rest of the run — training continues.
+`metrics_callback` adds no GPU sync and logs/disables itself on exception without aborting training.
 
-## CLI Reference
+</details>
 
-For the full flag reference, start with [docs/PIPELINES.md § Which pipeline?](docs/PIPELINES.md#which-pipeline) — a decision tree, a card per pipeline, and a flag matrix covering every CLI subcommand, its defaults, and which memory / perf flags apply where.
+---
 
-### Stepwise previews
+## Claude Code / AI Agent Integration
 
-A generation is opaque until the final VAE decode, which for a long clip can be many
-minutes away. These flags decode a short window of latent frames from the in-progress
-prediction every N steps and write it as a self-contained animated WebP — a couple of
-seconds of real motion at the current denoise quality, so temporal problems show up at
-step 4 instead of minute 15. Available on every generating subcommand except `hdr-ic-lora`
-(`generate`, `a2v`, `retake`, `extend`, `ic-lora`, `lipdub`).
+`ltx-2-mlx` ships a full [`CLAUDE.md`](CLAUDE.md) architectural guide and deterministic CLI subcommands that coding agents (Claude Code, Cursor, Antigravity) can invoke directly.
 
+Reference the repo instructions in your project's `CLAUDE.md`:
+
+```markdown
+@ltx-2-mlx/CLAUDE.md
 ```
---stepwise-image-output-dir DIR   Write per-step preview clips here
---stepwise-interval N             Preview every N steps (default: 1; last step always previewed)
---stepwise-frames N               Latent frames per preview (default: 8 -> 57 frames, ~2.3s)
---stepwise-frame I                Latent frame the window is centred on (default: middle)
-```
+
+Run fast local verification in agentic edit loops via `scripts/fast_check.py`:
 
 ```bash
-ltx-2-mlx generate -p "a cat walking" -o out.mp4 -f 97 --frame-rate 24 \
-  --stepwise-image-output-dir ./previews
+uv run python scripts/fast_check.py          # Parallel ruff + ty + incremental pytest (~0.6s warm)
+uv run python scripts/fast_check.py --full   # Full non-slow suite in parallel (-n 8, ~15s)
+uv run python scripts/fast_check.py --z3     # Pure Z3 formal invariant proofs (~0.3s, no Metal needed)
 ```
 
-Produces, for seed 42 on a two-stage run:
+---
 
+## Development
+
+### Running Tests & Coverage
+
+```bash
+uv sync --all-extras
+uv run python scripts/fast_check.py --full
+# Or standard pytest with coverage ratchet (fail_under = 75% in pyproject.toml):
+uv run pytest tests/ -m "not slow" --cov=packages --cov-report=term
 ```
-previews/
-  seed_42_s1_step001of030.webp   # 57 frames of motion, this step
-  seed_42_s1_step002of030.webp
-  ...
-  seed_42_s2_step003of003.webp
+
+Weight-gated tests skip cleanly when no pack is present. LTX-2.3 packs are discovered in the HuggingFace cache; LTX-2.5 packs are resolved via `LTX25_Q8_DIR`, then `<repo>/models/ltx-2.5-mlx-q8`, then `~/Work/mlx/models/ltx-2.5-mlx-q8`.
+
+### Judging an MLX Upgrade
+
+Fingerprint numerics across layers (`quantized matmul → text embeddings → latents → MP4`) before and after upgrading `mlx`:
+
+```bash
+uv run python scripts/mlx_upgrade_report.py -o before.json
+uv lock --upgrade-package mlx --upgrade-package mlx-metal && uv sync --all-extras
+uv run python scripts/mlx_upgrade_report.py -o after.json
+uv run python scripts/mlx_upgrade_report.py --compare before.json after.json
 ```
 
-Each file is written **once and never rewritten**, so write cost stays linear in the step
-count. Play them back to back for the full progression: the same motion span replayed at
-each step, sharpening as the denoise converges.
+---
 
-#### Why a window rather than a single frame
+## Reference
 
-The VAE upsamples time 8x, so `N` latent frames decode to `8N-7` pixel frames. A single
-latent frame yields one picture while paying for the whole up-block stack — the worst
-point on the cost curve. Measured on a 704x448 clip:
+<details>
+<summary><strong>Stepwise Previews, Environment Variables &amp; Frame Count Grid</strong></summary>
 
-| latent frames | pixel frames | motion @25fps | stage 1 | stage 2 |
-|---|---|---|---|---|
-| 1 | 1 | — | 0.06s | 0.21s |
-| 3 | 17 | 0.68s | 0.49s | 1.90s |
-| **8** (default) | **57** | **2.3s** | 1.55s | 6.13s |
-| 16 | 121 | 4.8s | 3.23s | 13.0s |
+### Stepwise Previews (`--stepwise-image-output-dir`)
 
-**Cost is independent of clip length** — decoding 8 of 60 latent frames costs the same as
-8 of 16 — so previews get proportionally cheaper the longer the clip. On a 15-minute
-two-stage run the default adds roughly 7%, and most of that is stage 1, which decodes at
-half resolution.
+Decode a short animated WebP window every N steps (`--stepwise-interval N`, `--stepwise-frames 8` → 57 pixel frames / ~2.3s @ 25 fps, `--stepwise-frame I`) on `generate`, `a2v`, `retake`, `extend`, `ic-lora`, and `lipdub`. Cost is independent of total clip length (~7% on a 15-minute two-stage run), though keeping the VAE decoder resident increases peak RAM.
 
-Notes:
+### Environment Variables
 
-- **Memory**: previews keep the VAE decoder resident through denoising, which the
-  pipelines otherwise deliberately avoid — the decoder and the transformer are live at
-  the same time. On a memory-tight machine that can get the process killed by the OS
-  with no error at all, so enabling previews always prints a warning. Combining them
-  with `--low-ram` works but is self-defeating, and adds a second line saying so.
-- The window is centred on the middle of the clip by default, because frame 0 is the clean
-  conditioning image on image-conditioned runs and never changes.
-- Multi-stage pipelines tag files `_s1` / `_s2`; the stages run at different resolutions.
-- Decoding a window in isolation uses different boundary padding than the full-volume
-  decode, so the outermost frames are approximate. Fine for judging motion, not for
-  judging final quality.
-- A preview failure never aborts a generation: the first one logs a warning and disables
-  previews for the rest of the run.
+- `LTX2_COMPUTE_DTYPE=float16` — opt-in float16 attention/FFN (e.g., 701s → 563s on M1 Max 2.5 q8 I2V)
+- See [docs/PIPELINES.md § Speed](docs/PIPELINES.md#speed) and [§ Memory](docs/PIPELINES.md#memory) for watchdog, Gemma-length, and low-RAM environment variables.
 
-### Environment variables
+### Frame Count Grid (`8k + 1`)
 
-See [docs/PIPELINES.md § Speed](docs/PIPELINES.md#speed) and [§ Memory](docs/PIPELINES.md#memory) for the watchdog / Gemma-length / low-RAM environment variables and their trade-offs.
+Video VAE temporal compression is 8×, so frame counts live on `8k + 1` (off-grid inputs floor down with a warning):
 
-`LTX2_COMPUTE_DTYPE=float16` runs the DiT's attention and feed-forward in float16 (opt-in; on an M1 Max with the 2.5 q8 pack a 576×1024×241 `--distilled` I2V render went from 701 s to 563 s).
-
-## Frame Count Reference
-
-The number of frames lives on the `8k + 1` grid (VAE temporal compression 8x); an off-grid request is floored to it with a warning (e.g. 87 → 81). Common values at 24 fps:
-
-| Frames | Duration | Latent frames | Notes |
-|--------|----------|---------------|-------|
-| 9 | 0.4s | 2 | Minimal, for quick tests |
+| Frames | Duration @ 24 fps | Latent frames | Notes |
+| :--- | :--- | :--- | :--- |
+| 9 | 0.4s | 2 | Minimal smoke test |
 | 25 | 1.0s | 4 | Short clip |
-| 41 | 1.7s | 6 | |
 | 49 | 2.0s | 7 | |
-| 65 | 2.7s | 9 | |
-| 81 | 3.4s | 11 | |
-| 97 | 4.0s | 13 | **Default** for `a2v` / `ic-lora` |
+| 97 | 4.0s | 13 | Default for `a2v` / `ic-lora` |
 | 121 | 5.0s | 16 | |
-| 145 | 6.0s | 19 | |
-| 161 | 6.7s | 21 | |
-| 193 | 8.0s | 25 | Requires 64GB+ RAM |
+| 193 | 8.0s | 25 | Requires 64 GB+ RAM (or `--tile-frames`) |
 
-Higher frame counts require more RAM. With int4 on 32GB, 97 frames at 512x320 is comfortable. Reduce resolution for longer videos.
+</details>
 
-## Pre-converted Weights
+<details>
+<summary><strong>Workspace Packages &amp; Resources</strong></summary>
 
-| Variant | HuggingFace | Size | RAM |
-|---------|-------------|------|-----|
-| bf16 | `<account>/ltx-2.3-mlx` | ~42 GB | 64 GB+, or 32 GB with `--low-ram` |
-| int8 | `<account>/ltx-2.3-mlx-q8` | ~26 GB | 32 GB+, or 16 GB with `--low-ram` |
-| int4 | `<account>/ltx-2.3-mlx-q4` | ~12 GB | 16 GB+ |
-| bf16 (2.5) | `<account>/ltx-2.5-mlx` | ~120 GB | `--low-ram` on 32 GB |
-| int8 (2.5) | `<account>/ltx-2.5-mlx-q8` | ~75 GB | recommended for 2.5 |
-| int4 (2.5) | `<account>/ltx-2.5-mlx-q4` | ~47 GB | lower quality |
+| Package | Role |
+| :--- | :--- |
+| `ltx-core-mlx` | DiT, Conv & Diffusion Video VAE, Audio VAE/Vocoder, Gemma 3/4 encoders, conditioning, guidance |
+| `ltx-pipelines-mlx` | CLI and pipelines: T2V, I2V, A2V, Retake, Extend, Distilled, DFR, IC-LoRA, HDR IC-LoRA, LipDub |
+| `ltx-trainer-mlx` | Flow-matching LoRA fine-tuning, dataset preprocessing, clip slicing |
 
-The 2.5 packs carry both the dev and the distilled transformer plus the Gemma-4 text tower, so
-their size is the download, not what one pipeline loads.
+- [Lightricks/LTX-2](https://github.com/Lightricks/LTX-2) — upstream reference architecture
+- [ml-explore/mlx](https://github.com/ml-explore/mlx) — Apple Silicon ML framework
+- [docs/PIPELINES.md](docs/PIPELINES.md) — full flag matrix & pipeline cards
+- [docs/PIPELINE_MATURITY.md](docs/PIPELINE_MATURITY.md) — Stable / Beta / Experimental status
 
-Weights are pre-converted to MLX format by the external `mlx-forge` conversion tool.
+</details>
 
-## Packages
+---
 
-| Package | Description |
-|---------|-------------|
-| `ltx-core-mlx` | Model library: DiT, VAE, audio, text encoder, conditioning, guidance |
-| `ltx-pipelines-mlx` | Generation pipelines: T2V, I2V, A2V, retake, extend, two-stage, distilled, DFR, IC-LoRA, HDR IC-LoRA, LipDub |
-| `ltx-trainer-mlx` | Training: LoRA fine-tuning with flow matching |
+## Contributing & Community
 
-## Resources
+PRs and bug reports are welcome. Run `uv run python scripts/fast_check.py --full` before opening a PR.
 
-- [LTX-2](https://github.com/Lightricks/LTX-2) — Lightricks reference (ltx-core + ltx-pipelines + ltx-trainer)
-- Weight conversion: the external `mlx-forge` tool (upstream checkpoint → MLX layout)
-- Pre-converted weights — bring your own converted pack (a local directory or any HuggingFace repo id in MLX layout)
-- [MLX](https://github.com/ml-explore/mlx) — Apple Silicon ML framework
+- **GitHub Issues** — bug reports and reproducible regressions
+- **GitHub Discussions** — usage questions, showcase renders, and feature ideas
+- **Pull Requests** — follow conventional commits (`feat:`, `fix:`, `docs:`)
 
 ## License
 
-MIT
+[MIT](LICENSE)
+
+---
+
+## ⭐ Star History
+
+[![Star History Chart](https://api.star-history.com/svg?repos=iannil/ltx-2-mlx&type=Date)](https://star-history.com/#iannil/ltx-2-mlx&Date)
