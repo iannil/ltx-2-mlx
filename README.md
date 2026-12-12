@@ -4,6 +4,8 @@
 
 **Generate cinema-grade video and 48kHz audio locally on Apple Silicon.**
 
+**English** | [简体中文](README.zh-CN.md)
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 [![Platform: Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-MLX%20Metal-black.svg)](https://github.com/ml-explore/mlx)
